@@ -369,14 +369,14 @@ svg.lucide {
 }
 .theme-toggle {
   position: relative;
-  width: 46px;
-  height: 104px;
-  border-radius: 24px;
+  width: 60px;
+  height: 32px;
+  border-radius: 16px;
   border: 0;
   padding: 0;
   overflow: hidden;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   box-shadow: inset 0 2px 5px rgba(60, 40, 20, 0.16), 0 1px 0 rgba(255, 255, 255, 0.6);
   cursor: pointer;
   flex-shrink: 0;
@@ -388,16 +388,16 @@ svg.lucide {
   position: relative;
 }
 .tt-sun {
-  background: linear-gradient(180deg, #ffe08a, #fbd36b);
+  background: linear-gradient(90deg, #ffe08a, #fbd36b);
   color: #f2a51f;
 }
 .tt-moon {
-  background: linear-gradient(180deg, #8a76a0, #73608a);
+  background: linear-gradient(90deg, #8a76a0, #73608a);
   color: #fff4d6;
 }
 .tt-half > .lucide {
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
   stroke-width: 2.4;
   transition: opacity 0.3s, transform 0.4s var(--spring);
 }
@@ -410,8 +410,8 @@ svg.lucide {
 }
 .tt-spark {
   position: absolute;
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   color: #fff4d6;
   opacity: 0.9;
 }
@@ -420,16 +420,16 @@ svg.lucide {
   width: 100%;
   height: 100%;
 }
-.tt-spark.s1 { top: 9px; right: 8px; }
-.tt-spark.s2 { bottom: 10px; left: 8px; width: 5px; height: 5px; }
-.tt-spark.s3 { bottom: 16px; right: 9px; width: 4px; height: 4px; }
+.tt-spark.s1 { top: 5px; right: 5px; }
+.tt-spark.s2 { bottom: 5px; left: 5px; width: 4px; height: 4px; }
+.tt-spark.s3 { bottom: 7px; right: 6px; width: 3px; height: 3px; }
 .tt-knob {
   position: absolute;
-  left: 4px;
-  top: 4px;
-  width: 38px;
-  height: 46px;
-  border-radius: 20px;
+  left: 3px;
+  top: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
   background: #fff8ec;
   box-shadow: 0 3px 8px rgba(70, 40, 20, 0.22), inset 0 -2px 0 rgba(220, 195, 165, 0.45);
   display: grid;
@@ -437,11 +437,11 @@ svg.lucide {
   transition: transform 0.5s var(--spring);
 }
 .tt-knob svg {
-  width: 26px;
+  width: 18px;
 }
 /* light theme: knob covers the moon half, sun visible */
 [data-theme='light'] .tt-knob {
-  transform: translateY(50px);
+  transform: translateX(28px);
 }
 [data-theme='light'] .tt-moon > .lucide,
 [data-theme='light'] .tt-spark {

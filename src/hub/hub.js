@@ -48,7 +48,6 @@ export class Hub {
       'div.hub-top',
       {},
       h('label.search', {}, icon('Search'), this.search, h('span.kbd', {}, 'Ctrl K')),
-      h('button.btn.rainbow.big', { onclick: () => actions.newDocument() }, icon('PenLine'), 'Novo documento'),
       (this.importBtn = h('button.icon-btn.raised.big', { title: 'Abrir ou importar arquivos', onclick: () => actions.openDialog() }, icon('FolderOpen'))),
     );
     this.chipsEl = h('div.chips');

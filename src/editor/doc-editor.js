@@ -891,7 +891,7 @@ export class DocEditor {
 
   renderStatusSoon = debounce(() => this.renderStatus(), 120);
   renderStatus() {
-    if (!this.editor) return;
+    if (this.destroyed || !this.editor || this.editor.isDestroyed || !this.editor.storage?.characterCount) return;
     const words = this.editor.storage.characterCount.words();
     const chars = this.editor.storage.characterCount.characters();
     const mins = Math.max(1, Math.round(words / 200));
@@ -916,7 +916,7 @@ export class DocEditor {
   }
   refreshOutlineSoon = debounce(() => this.refreshOutline(), 400);
   refreshOutline() {
-    if (!this.root.classList.contains('outline-on')) return;
+    if (this.destroyed || !this.editor || this.editor.isDestroyed || !this.root.classList.contains('outline-on')) return;
     const items = [];
     this.editor.state.doc.descendants((n, pos) => {
       if (n.type.name === 'heading') items.push({ level: n.attrs.level, text: n.textContent, pos });
@@ -1248,7 +1248,10 @@ export class DocEditor {
     setTimeout(() => (this.mode === 'visual' ? this.editor?.commands.focus() : null), 30);
   }
   destroy() {
+    this.destroyed = true;
     this.autosave.cancel();
+    this.renderStatusSoon.cancel?.();
+    this.refreshOutlineSoon.cancel?.();
     this.unsub?.();
     this.cm?.destroy();
     this.editor?.destroy();
