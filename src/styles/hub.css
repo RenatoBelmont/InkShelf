@@ -1148,3 +1148,8 @@
   color: var(--muted);
   padding: 20px;
 }
+
+.side-head {
+  min-height: 78px;
+  box-sizing: border-box;
+}

@@ -374,7 +374,7 @@ export class Hub {
       h('h2', {}, 'Sua estante'),
       it
         ? h('button.icon-btn.raised', { title: 'Fechar detalhes', onclick: () => this.select(null) }, icon('X'))
-        : h('button.icon-btn.raised.dots', { title: 'Configurações', onclick: () => actions.openSettings() }, h('span.dots4', { html: '<i></i><i></i><i></i><i></i>' })),
+        : null,
     );
     if (!it) {
       this.side.replaceChildren(
