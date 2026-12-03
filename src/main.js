@@ -1,0 +1,388 @@
+import './lib/fonts-css.js';
+import './styles/base.css';
+import './styles/hub.css';
+import './styles/reader.css';
+import './styles/editor.css';
+import './styles/settings.css';
+
+import { h, icon, confirm, toast, pathUtil, closeMenu } from './ui/ui.js';
+import { state, emit, on, setSetting, effectiveDark } from './lib/state.js';
+import { actions } from './lib/actions.js';
+import { Hub } from './hub/hub.js';
+import { TYPE_COLOR } from './hub/books.js';
+import { loadGoogleInstalled } from './editor/fonts.js';
+
+const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks'];
+const kindOf = (p) => {
+  const e = pathUtil.ext(p);
+  return e === '.pdf' ? 'pdf' : e === '.epub' ? 'epub' : e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : 'md';
+};
+
+const tabs = [];
+let active = null;
+let tabSeq = 0;
+let els = {};
+
+// ---------------- theme ----------------
+function applyTheme() {
+  const dark = effectiveDark();
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  window.shelf.win.overlay(dark);
+}
+
+// ---------------- layout ----------------
+function buildShell() {
+  const app = document.getElementById('app');
+  els.tabs = h('div.tabs');
+  els.views = h('div.views');
+  const titlebar = h(
+    'div.titlebar',
+    {},
+    h('div.brand', {}, h('img', { src: './logo.svg', alt: '' }), h('span', {}, 'Ink', h('b', {}, 'Shelf'))),
+    els.tabs,
+    h('button.tab-new', { title: 'Novo documento (Ctrl+N)', onclick: () => actions.newDocument() }, icon('Plus')),
+  );
+  const railBtn = (id, title, content, fn) => h('button.rail-btn', { title, dataset: { id }, onclick: fn }, content);
+  els.rail = h(
+    'nav.rail',
+    {},
+    h('div.avatar', { title: 'InkShelf' }, h('img', { src: './logo.svg', alt: '' })),
+    railBtn('all', 'Biblioteca', h('span.grid4', { html: '<i style="background:#e8505b"></i><i style="background:#5fa36a"></i><i style="background:#5b8bd9"></i><i style="background:#f3b23b"></i>' }), () => showHubFilter('all')),
+    railBtn('fav', 'Favoritos', icon('Star'), () => showHubFilter('fav')),
+    railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),
+    railBtn('new', 'Novo documento', icon('PenLine'), () => actions.newDocument()),
+    railBtn('open', 'Abrir arquivo', icon('Bookmark'), () => actions.openDialog()),
+    h('div.rail-spacer'),
+    railBtn('settings', 'Configurações', icon('Settings'), () => actions.openSettings()),
+    h('button.theme-pill', { title: 'Alternar tema claro/escuro', onclick: () => actions.toggleTheme() }, h('span.knob', {}, icon('Sun')), h('span', {}, 'tema')),
+  );
+  const shell = h('div.shell', {}, els.rail, els.views);
+  els.drop = h('div.drop-overlay', {}, h('div', {}, icon('BookPlus'), 'Solte para adicionar à estante'));
+  app.append(titlebar, shell);
+  document.body.append(els.drop);
+}
+
+function showHubFilter(f) {
+  activate(tabs[0]);
+  emit('hub:filter', f);
+  updateRail(f);
+}
+function updateRail(f) {
+  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === (f ?? state.hubFilter ?? 'all') : active?.kind === 'settings' && b.dataset.id === 'settings'));
+  if (f) state.hubFilter = f;
+}
+
+// ---------------- tabs ----------------
+function tabDot(kind) {
+  return TYPE_COLOR[kind] || '#a08f80';
+}
+
+function renderTabEl(tab) {
+  const el = tab.el;
+  el.className = 'tab' + (tab === active ? ' active' : '') + (tab.dirty ? ' dirty' : '') + (tab.kind === 'hub' ? ' home' : '');
+  el.title = tab.path || tab.title;
+  if (tab.kind === 'hub') {
+    el.replaceChildren(icon('LibraryBig'), h('span.tab-title', {}, 'Estante'));
+    return;
+  }
+  el.replaceChildren(
+    tab.kind === 'settings' ? icon('Settings') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
+    h('span.tab-title', {}, tab.title),
+    h('button.tab-close', { title: 'Fechar (Ctrl+W)', onclick: (e) => (e.stopPropagation(), closeTab(tab)) }, icon('X')),
+  );
+}
+
+function addTab(kind, { path = null, title = '' } = {}) {
+  const view = h('div.view');
+  els.views.append(view);
+  const tab = { id: ++tabSeq, kind, path, title, view, dirty: false };
+  tab.el = h('div.tab', {
+    onclick: () => activate(tab),
+    onauxclick: (e) => e.button === 1 && tab.kind !== 'hub' && closeTab(tab),
+  });
+  els.tabs.append(tab.el);
+  tabs.push(tab);
+  renderTabEl(tab);
+  return tab;
+}
+
+async function loadTab(tab) {
+  tab.pendingLoad = false;
+  try {
+    await tab.inst.load();
+  } catch (e) {
+    console.error(e);
+    toast('Erro ao abrir: ' + (e?.message || e), 'err', 5000);
+  }
+}
+
+function activate(tab) {
+  if (!tab) return;
+  if (tab.pendingLoad) requestAnimationFrame(() => loadTab(tab));
+  closeMenu();
+  const prev = active;
+  active = tab;
+  for (const t of tabs) {
+    t.view.classList.toggle('active', t === tab);
+    renderTabEl(t);
+  }
+  if (prev !== tab) tab.inst?.onActivate?.();
+  if (tab.kind !== 'hub' || prev?.kind !== 'hub') updateRail();
+  tab.el.scrollIntoView({ inline: 'nearest' });
+  document.title = tab.kind === 'hub' ? 'InkShelf' : `${tab.title} — InkShelf`;
+  saveSession();
+}
+
+async function closeTab(tab, { force = false } = {}) {
+  if (tab.kind === 'hub') return true;
+  if (!force && tab.inst?.isDirty?.()) {
+    activate(tab);
+    const r = await confirm('Salvar alterações?', `“${tab.title}” tem alterações que ainda não foram salvas.`, { ok: 'Salvar', extra: 'Não salvar', cancel: 'Cancelar' });
+    if (r === 'cancel') return false;
+    if (r === 'ok') {
+      const ok = await tab.inst.save();
+      if (!ok) return false;
+    }
+  }
+  const idx = tabs.indexOf(tab);
+  tab.inst?.destroy?.();
+  tab.view.remove();
+  tab.el.remove();
+  tabs.splice(idx, 1);
+  if (active === tab) activate(tabs[Math.min(idx, tabs.length - 1)] || tabs[0]);
+  saveSession();
+  return true;
+}
+
+function saveSession() {
+  if (!state.ready) return;
+  const list = tabs.filter((t) => (t.path && t.kind !== 'hub') || t.kind === 'settings').map((t) => ({ kind: t.kind, path: t.path }));
+  const act = active && active.kind !== 'hub' ? tabs.filter((t) => (t.path && t.kind !== 'hub') || t.kind === 'settings').indexOf(active) : -1;
+  setSetting({ session: { tabs: list, active: act } });
+}
+
+// ---------------- actions ----------------
+actions.openPath = async (p, { activateTab = true } = {}) => {
+  if (!SUPPORTED.includes(pathUtil.ext(p))) {
+    toast('Formato não suportado: ' + pathUtil.ext(p), 'err');
+    return;
+  }
+  const existing = tabs.find((t) => t.path && t.path.toLowerCase() === p.toLowerCase());
+  if (existing) {
+    if (activateTab) activate(existing);
+    return existing;
+  }
+  if (!(await window.shelf.file.exists(p))) {
+    toast('Arquivo não encontrado', 'err');
+    return;
+  }
+  const item = await window.shelf.library.upsert(p);
+  const kind = kindOf(p);
+  const tab = addTab(kind, { path: p, title: item?.title && (kind === 'pdf' || kind === 'epub') ? item.title : pathUtil.stem(p) });
+  const opts = { path: p, item, onTitle: (t, np) => ((tab.title = t), np && (tab.path = np), renderTabEl(tab), saveSession()), onDirty: (d) => ((tab.dirty = d), renderTabEl(tab)) };
+  if (kind === 'pdf') {
+    const { PdfReader } = await import('./reader/pdf-reader.js');
+    tab.inst = new PdfReader(tab.view, opts);
+  } else if (kind === 'epub') {
+    const { EpubReader } = await import('./reader/epub-reader.js');
+    tab.inst = new EpubReader(tab.view, opts);
+  } else {
+    const { DocEditor } = await import('./editor/doc-editor.js');
+    tab.inst = new DocEditor(tab.view, opts);
+  }
+  if (activateTab) {
+    activate(tab);
+    await loadTab(tab);
+  } else {
+    tab.pendingLoad = true;
+    renderTabEl(tab);
+  }
+  return tab;
+};
+
+actions.openItem = (it) => actions.openPath(it.path);
+
+actions.newDocument = async () => {
+  const { DocEditor } = await import('./editor/doc-editor.js');
+  const tab = addTab('md', { title: 'Sem título' });
+  tab.inst = new DocEditor(tab.view, {
+    onTitle: (t, np) => {
+      tab.title = t;
+      tab.path = np;
+      tab.kind = kindOf(np);
+      renderTabEl(tab);
+      saveSession();
+    },
+    onDirty: (d) => ((tab.dirty = d), renderTabEl(tab)),
+  });
+  tab.title = tab.inst.title;
+  activate(tab);
+  await tab.inst.load();
+};
+
+actions.openDialog = async () => {
+  const files = await window.shelf.dialog.open('docs', true);
+  for (const f of files) await actions.openPath(f);
+};
+
+actions.openSettings = async () => {
+  let tab = tabs.find((t) => t.kind === 'settings');
+  if (!tab) {
+    const { SettingsView } = await import('./settings/settings.js');
+    tab = addTab('settings', { title: 'Configurações' });
+    tab.inst = new SettingsView(tab.view);
+  }
+  activate(tab);
+};
+
+actions.showHub = () => activate(tabs[0]);
+
+actions.toggleTheme = () => setSetting({ theme: effectiveDark() ? 'light' : 'dark' });
+
+// ---------------- drag & drop ----------------
+function setupDrop() {
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    depth++;
+    if (active?.kind === 'hub' || active?.kind === 'pdf' || active?.kind === 'epub' || active?.kind === 'settings') els.drop.classList.add('on');
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) els.drop.classList.remove('on');
+  });
+  window.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    depth = 0;
+    els.drop.classList.remove('on');
+    if (e.defaultPrevented || !hasFiles(e)) return;
+    e.preventDefault();
+    const paths = [...e.dataTransfer.files].map((f) => window.shelf.file.pathFor(f)).filter((p) => p && SUPPORTED.includes(pathUtil.ext(p)));
+    if (!paths.length) {
+      toast('Arraste arquivos PDF, EPUB, MD, TXT ou INKS', 'info');
+      return;
+    }
+    if (active?.kind === 'hub' && paths.length > 1) {
+      await window.shelf.library.import(paths);
+      toast(`${paths.length} arquivos adicionados à estante`);
+    } else if (active?.kind === 'hub') {
+      await window.shelf.library.import(paths);
+      toast('Adicionado à estante');
+    } else for (const p of paths) await actions.openPath(p);
+  });
+}
+
+// ---------------- shortcuts ----------------
+function setupKeys() {
+  document.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (e.key === 'F11') {
+      e.preventDefault();
+      window.shelf.win.fullscreen().then((on) => document.body.classList.toggle('fullscreen', on));
+      return;
+    }
+    if (e.key === 'Escape' && document.body.classList.contains('fullscreen')) {
+      window.shelf.win.fullscreen(false).then(() => document.body.classList.remove('fullscreen'));
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) {
+      // keys typed while nothing is focused go to the active reader
+      if ((e.target === document.body || e.target === active?.view) && active?.inst?.onKey && active.inst.stage) active.inst.onKey(e);
+      return;
+    }
+    if (k === 'n' && !e.shiftKey) (e.preventDefault(), actions.newDocument());
+    else if (k === 'o') (e.preventDefault(), actions.openDialog());
+    else if (k === 'w') (e.preventDefault(), active && closeTab(active));
+    else if (k === ',') (e.preventDefault(), actions.openSettings());
+    else if (k === 'tab') {
+      e.preventDefault();
+      const i = tabs.indexOf(active);
+      activate(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]);
+    } else if (k === 'k' && active?.kind === 'hub') {
+      e.preventDefault();
+      state.hub.focusSearch();
+    }
+  });
+}
+
+// ---------------- close ----------------
+async function onRequestClose() {
+  const dirty = tabs.filter((t) => t.inst?.isDirty?.());
+  if (dirty.length) {
+    const r = await confirm(
+      'Fechar a InkShelf?',
+      dirty.length === 1 ? `“${dirty[0].title}” tem alterações não salvas.` : `${dirty.length} documentos têm alterações não salvas.`,
+      { ok: 'Salvar e fechar', extra: 'Fechar sem salvar', cancel: 'Cancelar' },
+    );
+    if (r === 'cancel') return;
+    if (r === 'ok') {
+      for (const t of dirty) {
+        activate(t);
+        const ok = await t.inst.save();
+        if (!ok) return;
+      }
+    }
+  }
+  saveSession();
+  for (const t of tabs) t.inst?.saveAnn?.flush?.();
+  await new Promise((r) => setTimeout(r, 120));
+  window.shelf.app.closeConfirmed();
+}
+
+// ---------------- boot ----------------
+async function boot() {
+  state.settings = await window.shelf.settings.get();
+  state.systemDark = await window.shelf.theme.systemDark();
+  applyTheme();
+  const lib = await window.shelf.library.list();
+  state.items = lib.items;
+  state.folders = lib.folders;
+
+  buildShell();
+  const hubTab = addTab('hub', { title: 'Estante' });
+  state.hub = tabs[0].inst = new Hub(hubTab.view);
+  activate(hubTab);
+
+  on('settings', (_s, patch) => {
+    if ('theme' in patch) applyTheme();
+  });
+  window.shelf.theme.onSystemChange((d) => {
+    state.systemDark = d;
+    applyTheme();
+  });
+  window.shelf.library.onChange((l) => {
+    state.items = l.items;
+    state.folders = l.folders;
+    emit('library');
+  });
+  window.shelf.app.onOpenFiles((files) => files.forEach((f) => actions.openPath(f)));
+  window.shelf.app.onRequestClose(onRequestClose);
+  setupDrop();
+  setupKeys();
+  loadGoogleInstalled();
+
+  // restore last session
+  const sess = state.settings.session || { tabs: [] };
+  const restored = [];
+  for (const t of sess.tabs || []) {
+    if (t.kind === 'settings') {
+      await actions.openSettings();
+      restored.push(tabs.find((x) => x.kind === 'settings'));
+    }
+    else if (t.path && (await window.shelf.file.exists(t.path))) restored.push(await actions.openPath(t.path, { activateTab: false }));
+    else restored.push(null);
+  }
+  const target = sess.active >= 0 ? restored[sess.active] : null;
+  state.ready = true;
+  activate(target && tabs.includes(target) ? target : hubTab);
+
+  const files = await window.shelf.app.takeOpenFiles();
+  for (const f of files) await actions.openPath(f);
+}
+
+boot().catch((e) => {
+  console.error(e);
+  document.body.append(h('pre', { style: { padding: '20px', color: 'crimson' } }, String(e?.stack || e)));
+});

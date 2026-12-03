@@ -1,0 +1,110 @@
+import { openPdf } from '../lib/pdf.js';
+import ePub from 'epubjs';
+
+const queue = [];
+const queued = new Set();
+let running = false;
+
+const BAD_TITLE = /^(untitled|sem t[ií]tulo|microsoft word|document|\s*$|\d+$|.*\.(docx?|pdf|indd|tex|dvi)$)/i;
+
+function avgColor(canvas) {
+  const ctx = canvas.getContext('2d');
+  const { width: w, height: h } = canvas;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < data.length; i += 4 * 37) {
+    r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+  }
+  const hex = (v) => Math.round(v / n).toString(16).padStart(2, '0');
+  return '#' + hex(r) + hex(g) + hex(b);
+}
+
+async function pdfJob(it) {
+  const pdf = await openPdf(it.path);
+  try {
+    const page = await pdf.getPage(1);
+    const vp1 = page.getViewport({ scale: 1 });
+    const scale = 420 / vp1.width;
+    const vp = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    const cover = await window.shelf.library.saveCover(it.id, dataUrl);
+    let title = null, author = null;
+    try {
+      const meta = await pdf.getMetadata();
+      const t = meta?.info?.Title?.trim();
+      if (t && t.length > 2 && !BAD_TITLE.test(t)) title = t;
+      const a = meta?.info?.Author?.trim();
+      if (a && a.length > 1 && a.length < 80) author = a;
+    } catch { /* no metadata */ }
+    await window.shelf.library.update(it.id, {
+      cover, coverColor: avgColor(canvas), pages: pdf.numPages, metaDone: true,
+      ...(title && !it.title ? { title } : {}), ...(author && !it.author ? { author } : {}),
+    });
+  } finally {
+    (pdf.loadingTask?.destroy?.() ?? pdf.destroy?.());
+  }
+}
+
+async function epubJob(it) {
+  const data = await window.shelf.file.read(it.path);
+  const book = ePub(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  try {
+    const meta = await book.loaded.metadata;
+    let cover = null, coverColor = null;
+    const url = await book.coverUrl();
+    if (url) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const scale = 420 / img.naturalWidth;
+      const canvas = document.createElement('canvas');
+      canvas.width = 420;
+      canvas.height = Math.round(img.naturalHeight * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      cover = await window.shelf.library.saveCover(it.id, canvas.toDataURL('image/jpeg', 0.88));
+      coverColor = avgColor(canvas);
+    }
+    await window.shelf.library.update(it.id, {
+      cover, coverColor, metaDone: true,
+      ...(meta.title && !it.title ? { title: meta.title } : {}),
+      ...(meta.creator && !it.author ? { author: meta.creator } : {}),
+    });
+  } finally {
+    book.destroy();
+  }
+}
+
+async function run() {
+  if (running) return;
+  running = true;
+  while (queue.length) {
+    const it = queue.shift();
+    try {
+      if (it.type === 'pdf') await pdfJob(it);
+      else if (it.type === 'epub') await epubJob(it);
+    } catch (e) {
+      console.warn('cover job failed', it.path, e);
+      await window.shelf.library.update(it.id, { metaDone: true }).catch(() => {});
+    }
+    queued.delete(it.id);
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  running = false;
+}
+
+export function enqueueCovers(items) {
+  for (const it of items) {
+    if ((it.type === 'pdf' || it.type === 'epub') && !it.metaDone && !queued.has(it.id)) {
+      queued.add(it.id);
+      queue.push(it);
+    }
+  }
+  run();
+}

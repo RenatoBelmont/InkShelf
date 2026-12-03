@@ -1,0 +1,59 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
+const on = (ch) => (cb) => {
+  const h = (_e, ...a) => cb(...a);
+  ipcRenderer.on(ch, h);
+  return () => ipcRenderer.removeListener(ch, h);
+};
+
+contextBridge.exposeInMainWorld('shelf', {
+  platform: process.platform,
+  settings: { get: invoke('settings:get'), set: invoke('settings:set') },
+  theme: { systemDark: invoke('theme:systemDark'), onSystemChange: on('theme:system-changed') },
+  win: { overlay: invoke('win:overlay'), fullscreen: invoke('win:fullscreen') },
+  library: {
+    list: invoke('library:list'),
+    addFolder: invoke('library:addFolder'),
+    removeFolder: invoke('library:removeFolder'),
+    import: invoke('library:import'),
+    upsert: invoke('library:upsert'),
+    update: invoke('library:update'),
+    remove: invoke('library:remove'),
+    saveCover: invoke('library:saveCover'),
+    customCover: invoke('library:customCover'),
+    idFor: invoke('library:idFor'),
+    onChange: on('library:changed'),
+  },
+  file: {
+    read: invoke('file:read'),
+    readText: invoke('file:readText'),
+    readInks: invoke('file:readInks'),
+    writeText: invoke('file:writeText'),
+    writeInks: invoke('file:writeInks'),
+    writeBinary: invoke('file:writeBinary'),
+    exists: invoke('file:exists'),
+    stat: invoke('file:stat'),
+    showInFolder: invoke('file:showInFolder'),
+    openExternal: invoke('file:openExternal'),
+    saveAsset: invoke('doc:saveAsset'),
+    pathFor: (f) => webUtils.getPathForFile(f),
+  },
+  dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
+  ann: { get: invoke('ann:get'), set: invoke('ann:set') },
+  fonts: {
+    system: invoke('fonts:system'),
+    gCatalog: invoke('gfonts:catalog'),
+    gInstalled: invoke('gfonts:installed'),
+    gInstall: invoke('gfonts:install'),
+    gRemove: invoke('gfonts:remove'),
+  },
+  exporter: { pdf: invoke('export:pdf'), docx: invoke('export:docx') },
+  app: {
+    takeOpenFiles: invoke('app:takeOpenFiles'),
+    onOpenFiles: on('app:open-files'),
+    onRequestClose: on('app:request-close'),
+    closeConfirmed: invoke('app:closeConfirmed'),
+    paths: invoke('app:paths'),
+  },
+});

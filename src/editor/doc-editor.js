@@ -1,0 +1,1135 @@
+import { Editor } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { TextStyleKit } from '@tiptap/extension-text-style';
+import Highlight from '@tiptap/extension-highlight';
+import TextAlign from '@tiptap/extension-text-align';
+import Image from '@tiptap/extension-image';
+import { TableKit } from '@tiptap/extension-table';
+import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { Placeholder, CharacterCount } from '@tiptap/extensions';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import { createLowlight, common } from 'lowlight';
+import { EditorView as CMView, basicSetup } from 'codemirror';
+import { EditorState as CMState } from '@codemirror/state';
+import { markdown as cmMarkdown } from '@codemirror/lang-markdown';
+import { languages as cmLanguages } from '@codemirror/language-data';
+import { oneDark } from '@codemirror/theme-one-dark';
+
+import { h, icon, showMenu, popover, closeMenu, prompt, confirm, modal, toast, debounce, pathUtil, fileUrl, urlToPath, urlToDataUrl, esc } from '../ui/ui.js';
+import { state, setSetting, effectiveDark, on as onState } from '../lib/state.js';
+import { actions } from '../lib/actions.js';
+import { SearchReplace } from './search-ext.js';
+import { mdToHtml, htmlToMd, txtToHtml, richFeatures, splitFrontMatter } from './markdown.js';
+import { fontPicker, cssFamily, EMBEDDED } from './fonts.js';
+
+const lowlight = createLowlight(common);
+
+const TEXT_COLORS = ['#2f2622', '#6f5e51', '#a08f80', '#e8505b', '#f2763a', '#d69420', '#5fa36a', '#2e8b8b', '#3d5a80', '#5b8bd9', '#8a7cc4', '#c4569a'];
+const HL_COLORS = ['#fdf1a6', '#ffd8b0', '#ffc9cf', '#d6f2c8', '#c9ecf2', '#d4e0fb', '#e4dafb', '#f6d6ec'];
+const SIZES = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32, 36, 42, 48, 60, 72];
+const BLOCKS = [
+  { id: 'p', label: 'Parágrafo', cmd: (c) => c.setParagraph(), active: (e) => e.isActive('paragraph') },
+  { id: 'h1', label: 'Título 1', cmd: (c) => c.toggleHeading({ level: 1 }), active: (e) => e.isActive('heading', { level: 1 }) },
+  { id: 'h2', label: 'Título 2', cmd: (c) => c.toggleHeading({ level: 2 }), active: (e) => e.isActive('heading', { level: 2 }) },
+  { id: 'h3', label: 'Título 3', cmd: (c) => c.toggleHeading({ level: 3 }), active: (e) => e.isActive('heading', { level: 3 }) },
+  { id: 'h4', label: 'Título 4', cmd: (c) => c.toggleHeading({ level: 4 }), active: (e) => e.isActive('heading', { level: 4 }) },
+  { id: 'quote', label: 'Citação', cmd: (c) => c.toggleBlockquote(), active: (e) => e.isActive('blockquote') },
+  { id: 'code', label: 'Bloco de código', cmd: (c) => c.toggleCodeBlock(), active: (e) => e.isActive('codeBlock') },
+];
+const FORMAT_LABEL = { md: 'Markdown', txt: 'Texto', inks: 'InkShelf', null: 'Novo' };
+const WIDTHS = { narrow: 640, normal: 780, wide: 980 };
+
+let untitledCounter = 1;
+
+export class DocEditor {
+  constructor(root, { path, onTitle, onDirty }) {
+    this.root = root;
+    this.path = path || null;
+    this.onTitle = onTitle;
+    this.onDirty = onDirty;
+    this.format = path ? this.formatOf(path) : null;
+    this.dirty = false;
+    this.mode = 'visual';
+    this.front = '';
+    this.docSettings = {};
+    this.untitled = path ? null : `Sem título ${untitledCounter++}`;
+    this.autosave = debounce(() => this.save({ silent: true, auto: true }), 1800);
+  }
+
+  formatOf(p) {
+    const e = pathUtil.ext(p);
+    return e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : 'md';
+  }
+
+  get title() {
+    return this.path ? pathUtil.stem(this.path) : this.untitled;
+  }
+
+  // ---------------- load ----------------
+  async load() {
+    let html = '';
+    if (this.path) {
+      try {
+        if (this.format === 'inks') {
+          const doc = await window.shelf.file.readInks(this.path);
+          html = doc.html || '';
+          this.docSettings = doc.settings || {};
+          this.meta = { title: doc.title, author: doc.author, created: doc.created };
+        } else {
+          const text = await window.shelf.file.readText(this.path);
+          if (this.format === 'txt') html = txtToHtml(text);
+          else {
+            const { front, body } = splitFrontMatter(text);
+            this.front = front;
+            html = mdToHtml(body, this.path);
+          }
+        }
+      } catch (e) {
+        this.root.append(h('div.empty', {}, icon('FileWarning'), h('p', {}, 'Não foi possível abrir o arquivo.'), h('small', {}, String(e?.message || e))));
+        return;
+      }
+    }
+    this.build(html);
+    const item = state.items.find((i) => i.path === this.path);
+    if (item) window.shelf.library.update(item.id, { lastOpened: Date.now() });
+  }
+
+  // ---------------- build ----------------
+  build(html) {
+    const r = this.root;
+    r.classList.add('doc-editor');
+    this.toolbar = h('div.ed-toolbar');
+    this.tableBar = h('div.ed-tablebar');
+    this.findBar = h('div.ed-findbar');
+    this.paper = h('div.ed-paper');
+    this.outline = h('nav.ed-outline');
+    this.scroll = h('div.ed-scroll', {}, this.outline, this.paper);
+    this.source = h('div.ed-source');
+    this.reading = h('div.ed-read');
+    this.status = h('div.ed-status');
+    this.body = h('div.ed-body', {}, this.scroll, this.source, this.reading);
+    r.append(h('div.ed-top', {}, this.toolbar, this.tableBar, this.findBar), this.body, this.status);
+
+    const editorEl = h('div.ed-content');
+    this.paper.append(editorEl);
+    this.editor = new Editor({
+      element: editorEl,
+      content: html,
+      extensions: [
+        StarterKit.configure({
+          codeBlock: false,
+          heading: { levels: [1, 2, 3, 4] },
+          link: { openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { title: 'Ctrl + clique para abrir' } },
+        }),
+        TextStyleKit,
+        Highlight.configure({ multicolor: true }),
+        TextAlign.configure({ types: ['heading', 'paragraph'] }),
+        Image.configure({
+          allowBase64: true,
+          resize: { enabled: true, directions: ['bottom-right', 'bottom-left', 'top-right', 'top-left'], minWidth: 60, minHeight: 40, alwaysPreserveAspectRatio: true },
+        }),
+        TableKit.configure({ table: { resizable: true } }),
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        Placeholder.configure({
+          placeholder: ({ node }) => (node.type.name === 'heading' ? 'Título…' : 'Comece a escrever… use # para títulos, - para listas, [ ] para tarefas.'),
+        }),
+        Subscript,
+        Superscript,
+        CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
+        CharacterCount,
+        SearchReplace,
+      ],
+      editorProps: {
+        attributes: { spellcheck: String(state.settings.spellcheck !== false) },
+        handlePaste: (view, event) => {
+          const files = [...(event.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+          if (!files.length) return false;
+          files.forEach((f) => this.insertImageFile(f));
+          return true;
+        },
+        handleDrop: (view, event, _slice, moved) => {
+          if (moved) return false;
+          const files = [...(event.dataTransfer?.files || [])];
+          if (!files.length) return false;
+          const imgs = files.filter((f) => f.type.startsWith('image/'));
+          const others = files.filter((f) => !f.type.startsWith('image/'));
+          const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+          imgs.forEach((f) => this.insertImageFile(f, pos));
+          others.forEach((f) => {
+            const p = window.shelf.file.pathFor(f);
+            if (p) actions.openPath(p);
+          });
+          return true;
+        },
+      },
+      onUpdate: () => this.changed(),
+      onSelectionUpdate: () => this.refreshToolbar(),
+      onTransaction: () => this.refreshToolbarSoon(),
+    });
+    this.editor.on('searchUpdate', (s) => this.updateFindCount(s));
+    editorEl.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href]');
+      if (a && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        window.shelf.file.openExternal(a.getAttribute('href'));
+      }
+    });
+    this.scroll.addEventListener('mousedown', (e) => {
+      if (e.target === this.scroll || e.target === this.paper) {
+        e.preventDefault();
+        this.editor.commands.focus('end');
+      }
+    });
+    r.addEventListener('keydown', (e) => this.onKey(e), true);
+    this.applyAppearance();
+    this.buildToolbar();
+    this.buildFindBar();
+    this.renderStatus();
+    this.refreshOutline();
+    this.unsub = onState('settings', (_s, patch) => {
+      if ('theme' in patch) this.cm?.dispatch({});
+      if ('editorFont' in patch || 'editorFontSize' in patch || 'editorWidth' in patch) this.applyAppearance();
+    });
+    setTimeout(() => this.editor.commands.focus('start'), 60);
+  }
+
+  // ---------------- appearance ----------------
+  baseFont() {
+    return this.docSettings.font || state.settings.editorFont || 'Literata';
+  }
+  baseSize() {
+    return this.docSettings.size || state.settings.editorFontSize || 17;
+  }
+  baseWidth() {
+    const w = this.docSettings.width || state.settings.editorWidth || 780;
+    return typeof w === 'string' ? WIDTHS[w] || 780 : w;
+  }
+  applyAppearance() {
+    const font = this.format === 'txt' && !this.docSettings.font && !state.settings.editorFontTxt ? state.settings.editorFont || 'Literata' : this.baseFont();
+    this.paper.style.setProperty('--doc-font', `${cssFamily(font)}, Georgia, serif`);
+    this.paper.style.setProperty('--doc-size', this.baseSize() + 'px');
+    this.paper.style.setProperty('--doc-width', this.baseWidth() + 'px');
+    this.reading.style.setProperty('--doc-font', `${cssFamily(font)}, Georgia, serif`);
+    this.reading.style.setProperty('--doc-size', this.baseSize() + 'px');
+    this.refreshToolbarSoon?.();
+  }
+
+  // ---------------- toolbar ----------------
+  tb(iconName, title, run, isActive) {
+    const b = h('button.tb', { title, onmousedown: (e) => e.preventDefault(), onclick: (e) => run(e.currentTarget) }, icon(iconName));
+    if (isActive) this.actives.push([b, isActive]);
+    return b;
+  }
+
+  buildToolbar() {
+    this.actives = [];
+    const e = () => this.editor;
+    const c = () => this.editor.chain().focus();
+
+    this.fileBtn = h('button.tb-file', { onclick: (ev) => this.fileMenu(ev.currentTarget) }, h('span.tb-file-ico', {}, icon(this.format === 'txt' ? 'FileText' : this.format === 'inks' ? 'Droplet' : 'FileCode2')), h('span.tb-file-name'), icon('ChevronDown'));
+    this.blockBtn = h('button.tb-drop.tb-block', { onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.blockMenu(ev.currentTarget) }, h('span', {}, 'Parágrafo'), icon('ChevronDown'));
+    this.fontBtn = h('button.tb-drop.tb-font', { onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.pickFont(ev.currentTarget) }, h('span', {}, this.baseFont()), icon('ChevronDown'));
+    this.sizeInput = h('input.tb-size', { value: this.baseSize(), title: 'Tamanho da fonte' });
+    this.sizeInput.addEventListener('change', () => this.setSize(parseInt(this.sizeInput.value, 10)));
+    this.sizeInput.addEventListener('keydown', (ev) => ev.key === 'Enter' && (ev.preventDefault(), this.setSize(parseInt(this.sizeInput.value, 10)), this.editor.commands.focus()));
+    const sizeGroup = h(
+      'div.tb-size-group',
+      {},
+      h('button.tb.sm', { title: 'Diminuir fonte', onmousedown: (ev) => ev.preventDefault(), onclick: () => this.stepSize(-1) }, icon('Minus')),
+      this.sizeInput,
+      h('button.tb.sm', { title: 'Aumentar fonte', onmousedown: (ev) => ev.preventDefault(), onclick: () => this.stepSize(1) }, icon('Plus')),
+    );
+    this.colorBtn = h('button.tb.tb-color', { title: 'Cor do texto', onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.colorMenu(ev.currentTarget, 'text') }, icon('Baseline'), h('i.cbar'));
+    this.hlBtn = h('button.tb.tb-color', { title: 'Marca-texto', onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.colorMenu(ev.currentTarget, 'hl') }, icon('Highlighter'), h('i.cbar', { style: { background: '#fdf1a6' } }));
+    this.alignBtn = h('button.tb.tb-drop-ico', { title: 'Alinhamento', onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.alignMenu(ev.currentTarget) }, icon('TextAlignStart'), icon('ChevronDown', 'chev'));
+
+    this.modeSeg = h(
+      'div.seg.ed-modes',
+      {},
+      [
+        ['visual', 'Visual', 'PenLine'],
+        ['source', this.format === 'txt' ? 'Texto puro' : 'Markdown', this.format === 'txt' ? 'FileText' : 'Code'],
+        ['read', 'Leitura', 'BookOpen'],
+      ].map(([id, label, ico]) =>
+        h('button', { class: id === this.mode ? 'on' : '', dataset: { mode: id }, disabled: id === 'source' && this.format === 'inks' ? true : null, title: id === 'source' && this.format === 'inks' ? 'Documentos InkShelf usam só o modo visual' : label, onclick: () => this.setMode(id) }, icon(ico), h('span', {}, label)),
+      ),
+    );
+
+    const g = (...items) => h('div.tb-group', {}, ...items);
+    this.toolbar.replaceChildren(
+      this.fileBtn,
+      g(this.tb('Undo2', 'Desfazer (Ctrl+Z)', () => c().undo().run()), this.tb('Redo2', 'Refazer (Ctrl+Y)', () => c().redo().run())),
+      g(this.blockBtn),
+      g(this.fontBtn, sizeGroup),
+      g(
+        this.tb('Bold', 'Negrito (Ctrl+B)', () => c().toggleBold().run(), () => e().isActive('bold')),
+        this.tb('Italic', 'Itálico (Ctrl+I)', () => c().toggleItalic().run(), () => e().isActive('italic')),
+        this.tb('Underline', 'Sublinhado (Ctrl+U)', () => c().toggleUnderline().run(), () => e().isActive('underline')),
+        this.colorBtn,
+        this.hlBtn,
+        this.tb('Ellipsis', 'Mais formatação', (b) => this.moreFormatMenu(b)),
+      ),
+      g(
+        this.alignBtn,
+        this.tb('List', 'Lista com marcadores', () => c().toggleBulletList().run(), () => e().isActive('bulletList')),
+        this.tb('ListOrdered', 'Lista numerada', () => c().toggleOrderedList().run(), () => e().isActive('orderedList')),
+        this.tb('ListTodo', 'Lista de tarefas', () => c().toggleTaskList().run(), () => e().isActive('taskList')),
+      ),
+      g(
+        this.tb('Link', 'Link (Ctrl+K)', () => this.editLink(), () => e().isActive('link')),
+        this.tb('ImagePlus', 'Inserir imagem', (b) => this.imageMenu(b)),
+        this.tb('Table', 'Inserir tabela', (b) => this.tableChooser(b)),
+        this.tb('Plus', 'Inserir…', (b) => this.insertMenu(b)),
+      ),
+      h('div.tb-spacer'),
+      h('button.tb', { title: 'Localizar e substituir (Ctrl+F)', onclick: () => this.toggleFind(true) }, icon('Search')),
+    );
+    this.refreshToolbar();
+  }
+
+  refreshToolbarSoon = () => {
+    if (this._rt) return;
+    this._rt = requestAnimationFrame(() => {
+      this._rt = null;
+      this.refreshToolbar();
+    });
+  };
+
+  refreshToolbar() {
+    if (!this.editor || !this.actives) return;
+    const e = this.editor;
+    for (const [b, fn] of this.actives) b.classList.toggle('on', !!fn());
+    const block = BLOCKS.find((b) => b.active(e)) || BLOCKS[0];
+    this.blockBtn.firstChild.textContent = block.label;
+    const ts = e.getAttributes('textStyle');
+    const fam = (ts.fontFamily || '').replace(/["']/g, '').split(',')[0].trim();
+    this.fontBtn.firstChild.textContent = fam || this.baseFont();
+    this.fontBtn.firstChild.style.fontFamily = `${cssFamily(fam || this.baseFont())}, var(--font-body)`;
+    if (document.activeElement !== this.sizeInput) this.sizeInput.value = ts.fontSize ? parseInt(ts.fontSize, 10) : this.baseSize();
+    this.colorBtn.querySelector('.cbar').style.background = ts.color || 'var(--text)';
+    const al = ['left', 'center', 'right', 'justify'].find((a) => e.isActive({ textAlign: a })) || 'left';
+    const alIcon = { left: 'TextAlignStart', center: 'TextAlignCenter', right: 'TextAlignEnd', justify: 'TextAlignJustify' }[al];
+    this.alignBtn.firstChild.replaceWith(icon(alIcon));
+    this.fileBtn.querySelector('.tb-file-name').textContent = this.title + (this.path ? pathUtil.ext(this.path) : '');
+    this.tableBar.classList.toggle('on', e.isActive('table') && this.mode === 'visual');
+    if (e.isActive('table') && !this.tableBar.childElementCount) this.buildTableBar();
+    this.renderStatusSoon();
+  }
+
+  blockMenu(anchor) {
+    showMenu(
+      anchor,
+      BLOCKS.map((b) => ({
+        label: b.label,
+        icon: { p: 'Pilcrow', h1: 'Heading1', h2: 'Heading2', h3: 'Heading3', h4: 'Heading4', quote: 'Quote', code: 'SquareCode' }[b.id],
+        labelStyle: b.id.startsWith('h') ? { fontWeight: 700, fontSize: { h1: '19px', h2: '17px', h3: '15px', h4: '14px' }[b.id] } : b.id === 'code' ? { fontFamily: 'var(--font-mono)' } : {},
+        onClick: () => b.cmd(this.editor.chain().focus()).run(),
+      })),
+    );
+  }
+
+  pickFont(anchor) {
+    const ts = this.editor.getAttributes('textStyle');
+    const cur = (ts.fontFamily || '').replace(/["']/g, '').split(',')[0].trim() || this.baseFont();
+    fontPicker(anchor, cur, (family) => {
+      const { empty } = this.editor.state.selection;
+      if (empty && this.editor.isEmpty) {
+        this.setDocAppearance({ font: family });
+        return;
+      }
+      this.editor.chain().focus().setFontFamily(cssFamily(family)).run();
+    });
+  }
+
+  setSize(px) {
+    if (!px || px < 6 || px > 200) return;
+    this.editor.chain().focus().setFontSize(px + 'px').run();
+  }
+  stepSize(dir) {
+    const cur = parseInt(this.editor.getAttributes('textStyle').fontSize, 10) || this.baseSize();
+    let i = SIZES.findIndex((s) => s >= cur);
+    if (i < 0) i = SIZES.length - 1;
+    const next = dir > 0 ? SIZES[Math.min(SIZES.length - 1, SIZES[i] > cur ? i : i + 1)] : SIZES[Math.max(0, i - 1)];
+    this.setSize(next);
+  }
+
+  colorMenu(anchor, kind) {
+    const colors = kind === 'text' ? TEXT_COLORS : HL_COLORS;
+    const apply = (col) => {
+      closeMenu();
+      const ch = this.editor.chain().focus();
+      if (kind === 'text') (col ? ch.setColor(col) : ch.unsetColor()).run();
+      else (col ? ch.setHighlight({ color: col }) : ch.unsetHighlight()).run();
+      if (kind === 'hl' && col) this.hlBtn.querySelector('.cbar').style.background = col;
+    };
+    const custom = h('input', { type: 'color', value: kind === 'text' ? '#e8505b' : '#fdf1a6' });
+    custom.addEventListener('change', () => apply(custom.value));
+    const box = h(
+      'div.color-pop',
+      {},
+      h('div.menu-label', {}, kind === 'text' ? 'Cor do texto' : 'Marca-texto'),
+      h('div.swatches', {}, colors.map((col) => h('button.swatch', { style: { background: col }, title: col, onclick: () => apply(col) }))),
+      h('div.color-row', {}, h('label.custom-color', {}, custom, h('span', {}, 'Personalizada')), h('button.btn.sm.ghost', { onclick: () => apply(null) }, icon('Eraser'), 'Remover')),
+    );
+    popover(anchor, box);
+  }
+
+  alignMenu(anchor) {
+    const set = (a) => this.editor.chain().focus().setTextAlign(a).run();
+    showMenu(anchor, [
+      { label: 'Esquerda', icon: 'TextAlignStart', hint: 'Ctrl+Shift+L', onClick: () => set('left') },
+      { label: 'Centro', icon: 'TextAlignCenter', hint: 'Ctrl+Shift+E', onClick: () => set('center') },
+      { label: 'Direita', icon: 'TextAlignEnd', hint: 'Ctrl+Shift+R', onClick: () => set('right') },
+      { label: 'Justificado', icon: 'TextAlignJustify', hint: 'Ctrl+Shift+J', onClick: () => set('justify') },
+    ]);
+  }
+
+  moreFormatMenu(anchor) {
+    const c = () => this.editor.chain().focus();
+    showMenu(anchor, [
+      { label: 'Tachado', icon: 'Strikethrough', hint: 'Ctrl+Shift+X', onClick: () => c().toggleStrike().run() },
+      { label: 'Código em linha', icon: 'Code', hint: 'Ctrl+E', onClick: () => c().toggleCode().run() },
+      { label: 'Sobrescrito', icon: 'Superscript', hint: 'Ctrl+.', onClick: () => c().toggleSuperscript().run() },
+      { label: 'Subscrito', icon: 'Subscript', hint: 'Ctrl+,', onClick: () => c().toggleSubscript().run() },
+      { sep: true },
+      { label: 'Aumentar recuo da lista', icon: 'IndentIncrease', hint: 'Tab', onClick: () => c().sinkListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+      { label: 'Diminuir recuo da lista', icon: 'IndentDecrease', hint: 'Shift+Tab', onClick: () => c().liftListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+      { sep: true },
+      { label: 'Limpar formatação', icon: 'RemoveFormatting', onClick: () => c().unsetAllMarks().clearNodes().run() },
+    ]);
+  }
+
+  insertMenu(anchor) {
+    const c = () => this.editor.chain().focus();
+    showMenu(anchor, [
+      { label: 'Linha divisória', icon: 'Minus', onClick: () => c().setHorizontalRule().run() },
+      { label: 'Citação', icon: 'Quote', onClick: () => c().toggleBlockquote().run() },
+      { label: 'Bloco de código', icon: 'SquareCode', onClick: () => c().toggleCodeBlock().run() },
+      { label: 'Lista de tarefas', icon: 'ListTodo', onClick: () => c().toggleTaskList().run() },
+      { label: 'Tabela 3 × 3', icon: 'Table', onClick: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
+      { sep: true },
+      { label: 'Data de hoje', icon: 'Calendar', onClick: () => c().insertContent(new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })).run() },
+      { label: 'Data e hora', icon: 'Clock', onClick: () => c().insertContent(new Date().toLocaleString('pt-BR')).run() },
+      {
+        label: 'Símbolo especial',
+        icon: 'Omega',
+        submenu: ['—', '–', '…', '“”', '‘’', '«»', '©', '®', '™', '§', '¶', '°', '±', '×', '÷', '≠', '≤', '≥', '→', '←', '↑', '↓', '★', '✓', '•', '€', '£'].map((s) => ({ label: s, onClick: () => c().insertContent(s).run() })),
+      },
+    ]);
+  }
+
+  tableChooser(anchor) {
+    const N = 8;
+    const label = h('div.tc-label', {}, 'Inserir tabela');
+    const grid = h('div.tc-grid');
+    let rr = 0,
+      cc = 0;
+    for (let r = 1; r <= N; r++)
+      for (let c = 1; c <= N; c++) {
+        const cell = h('i', { dataset: { r, c } });
+        cell.addEventListener('mouseenter', () => {
+          rr = r;
+          cc = c;
+          grid.querySelectorAll('i').forEach((x) => x.classList.toggle('on', x.dataset.r <= r && x.dataset.c <= c));
+          label.textContent = `${r} × ${c}`;
+        });
+        cell.addEventListener('click', () => {
+          closeMenu();
+          this.editor.chain().focus().insertTable({ rows: rr, cols: cc, withHeaderRow: true }).run();
+        });
+        grid.append(cell);
+      }
+    popover(anchor, h('div.table-chooser', {}, label, grid));
+  }
+
+  buildTableBar() {
+    const c = () => this.editor.chain().focus();
+    const b = (ico, label, fn, danger) => h('button.tbb', { class: danger ? 'danger' : '', onmousedown: (e) => e.preventDefault(), onclick: fn }, icon(ico), h('span', {}, label));
+    this.tableBar.replaceChildren(
+      h('span.tbb-title', {}, icon('Table'), 'Tabela'),
+      b('ArrowUpToLine', 'Linha acima', () => c().addRowBefore().run()),
+      b('ArrowDownToLine', 'Linha abaixo', () => c().addRowAfter().run()),
+      b('ArrowLeftToLine', 'Coluna à esq.', () => c().addColumnBefore().run()),
+      b('ArrowRightToLine', 'Coluna à dir.', () => c().addColumnAfter().run()),
+      b('TableCellsMerge', 'Mesclar', () => c().mergeOrSplit().run()),
+      b('PanelTop', 'Cabeçalho', () => c().toggleHeaderRow().run()),
+      b('Rows3', 'Apagar linha', () => c().deleteRow().run(), true),
+      b('Columns3', 'Apagar coluna', () => c().deleteColumn().run(), true),
+      b('Trash2', 'Apagar tabela', () => c().deleteTable().run(), true),
+    );
+  }
+
+  async editLink() {
+    const prev = this.editor.getAttributes('link').href || '';
+    const url = await prompt(prev ? 'Editar link' : 'Inserir link', { label: 'Endereço (URL)', value: prev, placeholder: 'https://…', icon: 'Link' });
+    if (url == null) return;
+    const chain = this.editor.chain().focus().extendMarkRange('link');
+    if (!url.trim()) return chain.unsetLink().run();
+    const href = /^[a-z]+:/i.test(url.trim()) ? url.trim() : 'https://' + url.trim();
+    if (this.editor.state.selection.empty && !prev) {
+      this.editor.chain().focus().insertContent(`<a href="${esc(href)}">${esc(url.trim())}</a> `).run();
+    } else chain.setLink({ href }).run();
+  }
+
+  imageMenu(anchor) {
+    showMenu(anchor, [
+      { label: 'Do computador…', icon: 'HardDrive', onClick: () => this.insertImageFromDisk() },
+      {
+        label: 'Da internet (URL)…',
+        icon: 'Globe',
+        onClick: async () => {
+          const u = await prompt('Imagem da internet', { label: 'Endereço da imagem', placeholder: 'https://…/imagem.png', icon: 'Globe' });
+          if (u?.trim()) this.editor.chain().focus().setImage({ src: u.trim() }).run();
+        },
+      },
+      { label: 'Colar da área de transferência', icon: 'ClipboardPaste', hint: 'Ctrl+V', onClick: () => this.pasteImage() },
+    ]);
+  }
+
+  async pasteImage() {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type = it.types.find((t) => t.startsWith('image/'));
+        if (type) {
+          const blob = await it.getType(type);
+          return this.insertImageFile(new File([blob], 'colado.' + type.split('/')[1], { type }));
+        }
+      }
+      toast('Nenhuma imagem na área de transferência', 'info');
+    } catch {
+      toast('Não foi possível ler a área de transferência', 'err');
+    }
+  }
+
+  async insertImageFromDisk() {
+    const files = await window.shelf.dialog.open('image', true);
+    for (const p of files) {
+      let src;
+      if (this.path && this.format === 'md') src = fileUrl(p);
+      else src = await urlToDataUrl(fileUrl(p));
+      this.editor.chain().focus().setImage({ src, alt: pathUtil.stem(p) }).run();
+    }
+  }
+
+  async insertImageFile(file, pos) {
+    const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+    let src;
+    if (this.path && this.format === 'md') {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const abs = await window.shelf.file.saveAsset(this.path, bytes, ext);
+      src = fileUrl(abs);
+    } else {
+      src = await new Promise((res) => {
+        const fr = new FileReader();
+        fr.onload = () => res(fr.result);
+        fr.readAsDataURL(file);
+      });
+    }
+    const chain = this.editor.chain().focus();
+    if (pos != null) chain.insertContentAt(pos, { type: 'image', attrs: { src, alt: file.name.replace(/\.[^.]+$/, '') } }).run();
+    else chain.setImage({ src, alt: file.name.replace(/\.[^.]+$/, '') }).run();
+  }
+
+  // ---------------- file menu ----------------
+  fileMenu(anchor) {
+    showMenu(anchor, [
+      { label: 'Novo documento', icon: 'FilePlus2', hint: 'Ctrl+N', onClick: () => actions.newDocument() },
+      { label: 'Abrir…', icon: 'FolderOpen', hint: 'Ctrl+O', onClick: () => actions.openDialog() },
+      { sep: true },
+      { label: 'Salvar', icon: 'Save', hint: 'Ctrl+S', onClick: () => this.save() },
+      { label: 'Salvar como…', icon: 'SaveAll', hint: 'Ctrl+Shift+S', onClick: () => this.saveAs() },
+      {
+        label: 'Exportar como',
+        icon: 'Share',
+        submenu: [
+          { label: 'PDF', icon: 'FileType2', onClick: () => this.exportAs('pdf') },
+          { label: 'Word (.docx)', icon: 'FileText', onClick: () => this.exportAs('docx') },
+          { label: 'Página web (.html)', icon: 'Globe', onClick: () => this.exportAs('html') },
+          { label: 'Markdown (.md)', icon: 'FileCode2', onClick: () => this.exportAs('md') },
+          { label: 'Texto puro (.txt)', icon: 'FileText', onClick: () => this.exportAs('txt') },
+        ],
+      },
+      { sep: true },
+      { label: 'Aparência do documento…', icon: 'Palette', onClick: () => this.appearanceDialog() },
+      this.path ? { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(this.path) } : null,
+      this.path ? { label: 'Recarregar do disco', icon: 'RefreshCw', onClick: () => this.reload() } : null,
+      { sep: true },
+      { label: 'Imprimir / PDF rápido', icon: 'Printer', hint: 'Ctrl+P', onClick: () => this.exportAs('pdf') },
+    ]);
+  }
+
+  async appearanceDialog() {
+    const fontSel = h('button.btn.raised', { style: { justifyContent: 'space-between', width: '100%' } }, h('span', { style: { fontFamily: `${cssFamily(this.baseFont())}` } }, this.baseFont()), icon('ChevronDown'));
+    let font = this.baseFont();
+    fontSel.onclick = () =>
+      fontPicker(fontSel, font, (f) => {
+        font = f;
+        fontSel.firstChild.textContent = f;
+        fontSel.firstChild.style.fontFamily = cssFamily(f);
+      });
+    const size = h('input.input', { type: 'number', min: 10, max: 40, value: this.baseSize() });
+    const wsel = h(
+      'select.select',
+      { style: { width: '100%', height: '40px' } },
+      Object.entries({ narrow: 'Estreita (640px)', normal: 'Normal (780px)', wide: 'Larga (980px)' }).map(([k, l]) => h('option', { value: WIDTHS[k], selected: this.baseWidth() === WIDTHS[k] }, l)),
+    );
+    const scope = this.format === 'inks' ? 'Salvo dentro deste documento.' : 'Para .md e .txt, vale como padrão do editor (o arquivo não guarda fontes).';
+    const r = await modal({
+      title: 'Aparência do documento',
+      icon: 'Palette',
+      body: h('div', {}, h('div.field', {}, h('label', {}, 'Fonte do texto'), fontSel), h('div.field', {}, h('label', {}, 'Tamanho base (px)'), size), h('div.field', {}, h('label', {}, 'Largura da página'), wsel), h('small', { style: { color: 'var(--muted)' } }, scope)),
+      actions: [
+        { label: 'Cancelar', value: null },
+        { label: 'Aplicar', value: 'ok', primary: true },
+      ],
+    });
+    if (r === 'ok') this.setDocAppearance({ font, size: parseInt(size.value, 10) || 17, width: parseInt(wsel.value, 10) });
+  }
+
+  setDocAppearance({ font, size, width }) {
+    if (this.format === 'inks' || !this.format) {
+      Object.assign(this.docSettings, font ? { font } : {}, size ? { size } : {}, width ? { width } : {});
+      this.markDirty();
+    } else {
+      setSetting({ ...(font ? { editorFont: font } : {}), ...(size ? { editorFontSize: size } : {}), ...(width ? { editorWidth: width } : {}) });
+    }
+    this.applyAppearance();
+  }
+
+  // ---------------- find & replace ----------------
+  buildFindBar() {
+    this.findInput = h('input.input.sm', { placeholder: 'Localizar…' });
+    this.replInput = h('input.input.sm', { placeholder: 'Substituir por…' });
+    this.findCount = h('span.find-count', {}, '0/0');
+    const caseBtn = h('button.tb', { title: 'Diferenciar maiúsculas', onclick: () => {
+      caseBtn.classList.toggle('on');
+      this.editor.commands.setSearchCase(caseBtn.classList.contains('on'));
+    } }, icon('CaseSensitive'));
+    this.findInput.addEventListener('input', () => {
+      this.editor.commands.setSearchTerm(this.findInput.value);
+    });
+    this.findInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.editor.commands.gotoMatch(e.shiftKey ? -1 : 1);
+      }
+      if (e.key === 'Escape') this.toggleFind(false);
+    });
+    this.replInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.editor.commands.replaceCurrent(this.replInput.value);
+      }
+      if (e.key === 'Escape') this.toggleFind(false);
+    });
+    this.findBar.append(
+      icon('Search'),
+      this.findInput,
+      this.findCount,
+      caseBtn,
+      h('button.tb', { title: 'Anterior (Shift+Enter)', onclick: () => this.editor.commands.gotoMatch(-1) }, icon('ChevronUp')),
+      h('button.tb', { title: 'Próximo (Enter)', onclick: () => this.editor.commands.gotoMatch(1) }, icon('ChevronDown')),
+      h('i.find-sep'),
+      icon('Replace'),
+      this.replInput,
+      h('button.btn.sm.raised', { onclick: () => this.editor.commands.replaceCurrent(this.replInput.value) }, 'Substituir'),
+      h('button.btn.sm.raised', {
+        onclick: () => {
+          const n = this.editor.storage.searchReplace.results.length;
+          if (this.editor.commands.replaceAll(this.replInput.value)) toast(`${n} ${n === 1 ? 'ocorrência substituída' : 'ocorrências substituídas'}`);
+        },
+      }, 'Substituir tudo'),
+      h('button.tb', { title: 'Fechar (Esc)', onclick: () => this.toggleFind(false) }, icon('X')),
+    );
+  }
+  toggleFind(on) {
+    if (this.mode !== 'visual') this.setMode('visual');
+    this.findBar.classList.toggle('on', on);
+    if (on) {
+      const { from, to } = this.editor.state.selection;
+      const sel = this.editor.state.doc.textBetween(from, to, ' ');
+      if (sel && sel.length < 80) this.findInput.value = sel;
+      this.findInput.focus();
+      this.findInput.select();
+      this.editor.commands.setSearchTerm(this.findInput.value);
+    } else {
+      this.editor.commands.setSearchTerm('');
+      this.editor.commands.focus();
+    }
+  }
+  updateFindCount({ count, index }) {
+    if (this.findCount) this.findCount.textContent = count ? `${index + 1}/${count}` : '0/0';
+  }
+
+  // ---------------- modes ----------------
+  setMode(m) {
+    if (m === this.mode) return;
+    const prev = this.mode;
+    if (prev === 'source') this.syncFromSource();
+    this.mode = m;
+    this.modeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+    this.root.dataset.mode = m;
+    if (m === 'source') this.showSource();
+    if (m === 'read') this.showReading();
+    if (m === 'visual') setTimeout(() => this.editor.commands.focus(), 30);
+    this.refreshToolbar();
+  }
+
+  sourceText() {
+    if (this.format === 'txt') return this.editor.getText({ blockSeparator: '\n' });
+    return this.front + htmlToMd(this.editor.getHTML(), this.path);
+  }
+
+  showSource() {
+    const text = this.sourceText();
+    this.sourceOriginal = text;
+    const dark = effectiveDark();
+    const theme = CMView.theme(
+      {
+        '&': { height: '100%', fontSize: '14px', backgroundColor: 'transparent', maxWidth: '1040px', margin: '0 auto' },
+        '.cm-content': { fontFamily: 'var(--font-mono)', padding: '28px 0' },
+        '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
+        '.cm-scroller': { fontFamily: 'var(--font-mono)' },
+      },
+      { dark },
+    );
+    const exts = [basicSetup, CMView.lineWrapping, theme, CMView.updateListener.of((u) => u.docChanged && this.markDirty())];
+    if (this.format !== 'txt') exts.push(cmMarkdown({ codeLanguages: cmLanguages }));
+    if (dark) exts.push(oneDark);
+    this.cm?.destroy();
+    this.cm = new CMView({ state: CMState.create({ doc: text, extensions: exts }), parent: this.source });
+    setTimeout(() => this.cm.focus(), 30);
+  }
+
+  syncFromSource() {
+    if (!this.cm) return;
+    const text = this.cm.state.doc.toString();
+    if (text !== this.sourceOriginal) {
+      let html;
+      if (this.format === 'txt') html = txtToHtml(text);
+      else {
+        const { front, body } = splitFrontMatter(text);
+        this.front = front;
+        html = mdToHtml(body, this.path);
+      }
+      this.editor.commands.setContent(html, { emitUpdate: false });
+      this.sourceOriginal = text;
+      this.refreshOutline();
+    }
+    this.cm.destroy();
+    this.cm = null;
+    this.source.replaceChildren();
+  }
+
+  showReading() {
+    const content = h('article.read-content.ed-prose', { html: this.editor.getHTML() });
+    content.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
+    content.querySelectorAll('input').forEach((n) => (n.disabled = true));
+    const pageLabel = h('span.read-page');
+    const viewport = h('div.read-viewport', {}, content);
+    const book = h('div.read-book', {}, h('div.read-head', {}, h('span', {}, this.title), h('span', {}, FORMAT_LABEL[this.format])), viewport, h('div.read-foot', {}, pageLabel));
+    const nav = (d) => {
+      const step = viewport.clientWidth + 64;
+      viewport.scrollBy({ left: d * step, behavior: 'smooth' });
+    };
+    const prevB = h('button.read-nav.prev', { title: 'Anterior (←)', onclick: () => nav(-1) }, icon('ChevronLeft'));
+    const nextB = h('button.read-nav.next', { title: 'Próxima (→)', onclick: () => nav(1) }, icon('ChevronRight'));
+    this.reading.replaceChildren(prevB, book, nextB);
+    const update = () => {
+      const step = viewport.clientWidth + 64;
+      const total = Math.max(1, Math.round((viewport.scrollWidth + 64) / step));
+      const cur = Math.min(total, Math.round(viewport.scrollLeft / step) + 1);
+      pageLabel.textContent = `${String(cur * 2 - 1).padStart(2, '0')}–${String(Math.min(cur * 2, total * 2)).padStart(2, '0')}  ·  ${cur} / ${total}`;
+    };
+    viewport.addEventListener('scroll', debounce(update, 50));
+    this.readKeys = (e) => {
+      if (this.mode !== 'read') return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') (e.preventDefault(), nav(1));
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') (e.preventDefault(), nav(-1));
+    };
+    this.reading.tabIndex = 0;
+    this.reading.onkeydown = this.readKeys;
+    setTimeout(() => {
+      update();
+      this.reading.focus();
+    }, 60);
+  }
+
+  // ---------------- state ----------------
+  changed() {
+    if (this.suppress) return;
+    this.markDirty();
+    this.refreshOutlineSoon();
+  }
+  markDirty() {
+    if (!this.dirty) {
+      this.dirty = true;
+      this.onDirty?.(true);
+    }
+    this.renderStatusSoon();
+    if (state.settings.autosave !== false && this.path && !this.needsConfirm()) this.autosave();
+  }
+  isDirty() {
+    return this.dirty;
+  }
+  needsConfirm() {
+    if (this.lossAccepted) return false;
+    if (this.format === 'md') return richFeatures(this.editor.getHTML()).length > 0;
+    if (this.format === 'txt') return this.txtLoses();
+    return false;
+  }
+  txtLoses() {
+    let rich = false;
+    this.editor.state.doc.descendants((n) => {
+      if (rich) return false;
+      if (!['doc', 'paragraph', 'text', 'hardBreak'].includes(n.type.name) || n.marks.length) rich = true;
+      return !rich;
+    });
+    return rich;
+  }
+
+  renderStatusSoon = debounce(() => this.renderStatus(), 120);
+  renderStatus() {
+    if (!this.editor) return;
+    const words = this.editor.storage.characterCount.words();
+    const chars = this.editor.storage.characterCount.characters();
+    const mins = Math.max(1, Math.round(words / 200));
+    const saved = this.saving ? 'Salvando…' : this.dirty ? (this.path ? 'Alterações não salvas' : 'Ainda não salvo') : 'Salvo';
+    this.status.replaceChildren(
+      this.modeSeg,
+      h('span.st-badge', { class: 'f-' + (this.format || 'new') }, FORMAT_LABEL[this.format]),
+      h('span.st-path', { title: this.path || '' }, this.path || 'Documento novo, escolha onde salvar'),
+      h('span.st-spacer'),
+      h('button.st-btn', { title: 'Sumário do documento', class: this.root.classList.contains('outline-on') ? 'on' : '', onclick: () => this.toggleOutline() }, icon('ListTree'), 'Sumário'),
+      h('span', {}, `${words.toLocaleString('pt-BR')} palavras`),
+      h('span', {}, `${chars.toLocaleString('pt-BR')} caracteres`),
+      h('span', {}, `~${mins} min de leitura`),
+      h('button.st-save', { class: this.dirty ? 'dirty' : 'ok', title: 'Salvar (Ctrl+S)', onclick: () => this.save() }, h('i'), saved, this.dirty ? h('span.st-save-btn', {}, icon('Save'), 'Salvar') : null),
+    );
+  }
+
+  toggleOutline() {
+    this.root.classList.toggle('outline-on');
+    this.refreshOutline();
+    this.renderStatus();
+  }
+  refreshOutlineSoon = debounce(() => this.refreshOutline(), 400);
+  refreshOutline() {
+    if (!this.root.classList.contains('outline-on')) return;
+    const items = [];
+    this.editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'heading') items.push({ level: n.attrs.level, text: n.textContent, pos });
+      return n.type.name !== 'heading';
+    });
+    this.outline.replaceChildren(
+      h('div.menu-label', {}, 'Sumário'),
+      ...(items.length
+        ? items.map((it) =>
+            h('button.ol-item', {
+              style: { paddingLeft: 8 + (it.level - 1) * 12 + 'px' },
+              class: 'l' + it.level,
+              onclick: () => {
+                this.editor.chain().focus().setTextSelection(it.pos + 1).run();
+                const dom = this.editor.view.nodeDOM(it.pos);
+                dom?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+              },
+            }, it.text || 'Sem título'),
+          )
+        : [h('small.ol-empty', {}, 'Use títulos (#) para criar o sumário.')]),
+    );
+  }
+
+  onKey(e) {
+    const k = e.key.toLowerCase();
+    if (!(e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Escape' && this.findBar.classList.contains('on')) this.toggleFind(false);
+      return;
+    }
+    const stop = () => (e.preventDefault(), e.stopPropagation());
+    if (k === 's' && e.shiftKey) (stop(), this.saveAs());
+    else if (k === 's') (stop(), this.save());
+    else if (k === 'f') (stop(), this.toggleFind(true));
+    else if (k === 'h') (stop(), this.toggleFind(true), setTimeout(() => this.replInput.focus(), 20));
+    else if (k === 'k' && this.mode === 'visual') (stop(), this.editLink());
+    else if (k === 'p') (stop(), this.exportAs('pdf'));
+  }
+
+  // ---------------- saving ----------------
+  async prepareHtmlForMd(targetPath) {
+    // move pasted (data:) images into an assets folder next to the document
+    const replacements = [];
+    this.editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'image' && n.attrs.src?.startsWith('data:')) replacements.push({ pos, src: n.attrs.src });
+    });
+    if (!replacements.length) return;
+    const tr = this.editor.state.tr;
+    for (const r of replacements) {
+      const m = /^data:image\/([\w+]+);base64,(.*)$/.exec(r.src);
+      if (!m) continue;
+      const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+      const ext = m[1].replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+      const abs = await window.shelf.file.saveAsset(targetPath, bytes, ext);
+      const node = tr.doc.nodeAt(r.pos);
+      if (node) tr.setNodeMarkup(r.pos, undefined, { ...node.attrs, src: fileUrl(abs) });
+    }
+    tr.setMeta('addToHistory', false);
+    this.suppress = true;
+    this.editor.view.dispatch(tr);
+    this.suppress = false;
+  }
+
+  async inlineImages(html) {
+    const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+    for (const img of doc.querySelectorAll('img')) {
+      const src = img.getAttribute('src');
+      if (src?.startsWith('shelf://')) {
+        try {
+          img.setAttribute('src', await urlToDataUrl(src));
+        } catch { /* keep */ }
+      }
+    }
+    return doc.body.innerHTML;
+  }
+
+  async save({ silent = false, auto = false } = {}) {
+    if (this.mode === 'source') {
+      const text = this.cm.state.doc.toString();
+      const { front, body } = this.format === 'txt' ? { front: '', body: text } : splitFrontMatter(text);
+      this.front = front;
+      this.suppress = true;
+      this.editor.commands.setContent(this.format === 'txt' ? txtToHtml(body) : mdToHtml(body, this.path), { emitUpdate: false });
+      this.suppress = false;
+      this.sourceOriginal = text;
+    }
+    if (!this.path) return auto ? false : this.saveAs();
+    if (this.saving) return false;
+    if (!auto && this.needsConfirm()) {
+      const feats = this.format === 'md' ? richFeatures(this.editor.getHTML()).join(', ') : 'formatação (negrito, títulos, imagens, listas…)';
+      const r = await confirm(
+        this.format === 'md' ? 'O Markdown não guarda tudo' : 'Texto puro não guarda formatação',
+        `Este documento usa ${feats}. Salvando como .${this.format}, isso se perde. Quer salvar como documento InkShelf (.inks), que mantém tudo?`,
+        { ok: 'Salvar como .inks', extra: `Manter .${this.format}`, cancel: 'Cancelar' },
+      );
+      if (r === 'cancel') return false;
+      if (r === 'ok') return this.saveAs('inks');
+      this.lossAccepted = true;
+    } else if (auto && this.needsConfirm()) return false;
+    this.saving = true;
+    this.renderStatus();
+    try {
+      await this.writeTo(this.path, this.format);
+      this.dirty = false;
+      this.onDirty?.(false);
+      if (!silent) toast('Documento salvo');
+      return true;
+    } catch (e) {
+      toast('Erro ao salvar: ' + (e?.message || e), 'err', 4000);
+      return false;
+    } finally {
+      this.saving = false;
+      this.renderStatus();
+    }
+  }
+
+  async writeTo(path, format) {
+    if (format === 'md') {
+      await this.prepareHtmlForMd(path);
+      await window.shelf.file.writeText(path, this.front + htmlToMd(this.editor.getHTML(), path));
+    } else if (format === 'txt') {
+      await window.shelf.file.writeText(path, this.editor.getText({ blockSeparator: '\n' }));
+    } else {
+      const html = await this.inlineImages(this.editor.getHTML());
+      const firstH = this.editor.state.doc.firstChild?.type.name === 'heading' ? this.editor.state.doc.firstChild.textContent : null;
+      await window.shelf.file.writeInks(path, {
+        format: 'inkshelf',
+        version: 1,
+        title: firstH || pathUtil.stem(path),
+        author: this.meta?.author || null,
+        html,
+        settings: this.docSettings,
+        created: this.meta?.created || Date.now(),
+        modified: Date.now(),
+      });
+    }
+  }
+
+  async saveAs(forceFormat) {
+    const rich = richFeatures(this.editor.getHTML()).length > 0;
+    const fmt = forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
+    const filters = {
+      md: { name: 'Markdown', extensions: ['md'] },
+      inks: { name: 'Documento InkShelf (mantém cores, fontes e imagens)', extensions: ['inks'] },
+      txt: { name: 'Texto puro', extensions: ['txt'] },
+    };
+    const order = [fmt, ...['md', 'inks', 'txt'].filter((f) => f !== fmt)];
+    const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.' + fmt) : this.suggestName() + '.' + fmt;
+    const out = await window.shelf.dialog.save({ defaultPath: base, filters: order.map((f) => filters[f]) });
+    if (!out) return false;
+    const newFormat = this.formatOf(out);
+    const oldPath = this.path;
+    // re-resolve relative images when moving a markdown doc
+    this.path = out;
+    this.format = newFormat;
+    this.lossAccepted = false;
+    let target = out;
+    if (newFormat !== 'inks' && this.needsConfirm()) {
+      const feats = newFormat === 'md' ? richFeatures(this.editor.getHTML()).join(', ') : 'formatação (negrito, títulos, imagens, listas…)';
+      const r = await confirm('Parte da formatação vai se perder', `Este documento usa ${feats}, que o formato .${newFormat} não guarda. Quer salvar como documento InkShelf (.inks), que mantém tudo?`, { ok: 'Salvar como .inks', extra: `Manter .${newFormat}`, cancel: 'Cancelar' });
+      if (r === 'cancel') {
+        this.path = oldPath;
+        this.format = oldPath ? this.formatOf(oldPath) : null;
+        return false;
+      }
+      if (r === 'ok') {
+        target = pathUtil.join(pathUtil.dirname(out), pathUtil.stem(out) + '.inks');
+        this.path = target;
+        this.format = 'inks';
+      } else this.lossAccepted = true;
+    }
+    this.saving = true;
+    try {
+      await this.writeTo(target, this.format);
+    } catch (e) {
+      toast('Erro ao salvar: ' + (e?.message || e), 'err', 4000);
+      return false;
+    } finally {
+      this.saving = false;
+    }
+    this.untitled = null;
+    this.dirty = false;
+    this.onDirty?.(false);
+    this.onTitle?.(this.title, this.path);
+    this.buildToolbar();
+    this.applyAppearance();
+    this.renderStatus();
+    toast('Documento salvo');
+    return true;
+  }
+
+  suggestName() {
+    const first = this.editor.state.doc.firstChild?.textContent?.trim();
+    return (first || this.title).replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'Documento';
+  }
+
+  async reload() {
+    if (this.dirty) {
+      const r = await confirm('Recarregar do disco?', 'As alterações não salvas serão perdidas.', { ok: 'Recarregar', danger: true });
+      if (r !== 'ok') return;
+    }
+    const text = this.format === 'inks' ? null : await window.shelf.file.readText(this.path);
+    let html;
+    if (this.format === 'inks') html = (await window.shelf.file.readInks(this.path)).html;
+    else if (this.format === 'txt') html = txtToHtml(text);
+    else {
+      const { front, body } = splitFrontMatter(text);
+      this.front = front;
+      html = mdToHtml(body, this.path);
+    }
+    this.suppress = true;
+    this.editor.commands.setContent(html, { emitUpdate: false });
+    this.suppress = false;
+    this.dirty = false;
+    this.onDirty?.(false);
+    this.renderStatus();
+  }
+
+  // ---------------- export ----------------
+  fontFaceCss(html) {
+    const used = new Set([this.baseFont().toLowerCase()]);
+    for (const m of html.matchAll(/font-family:\s*((?:&quot;[^&]*&quot;|'[^']*'|[^;"])+)/g)) used.add(m[1].split(',')[0].replace(/&quot;|["']/g, '').trim().toLowerCase());
+    let css = '';
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const rule of rules) {
+        if (rule.constructor.name !== 'CSSFontFaceRule') continue;
+        const fam = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim().toLowerCase();
+        if (!used.has(fam)) continue;
+        const base = sheet.href || location.href;
+        css += rule.cssText.replace(/url\(["']?([^"')]+)["']?\)/g, (_m, u) => `url("${new URL(u, base).href}")`) + '\n';
+      }
+    }
+    return css;
+  }
+
+  standaloneHtml(html, { withFonts = false } = {}) {
+    const font = this.baseFont();
+    const fonts = withFonts ? this.fontFaceCss(html) : '';
+    return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
+      body{margin:0;background:#fff;color:#2f2622}
+      .doc{max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
+      h1,h2,h3,h4{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:2.1em}h2{font-size:1.6em}h3{font-size:1.3em}
+      p{margin:0 0 .8em}img{max-width:100%;height:auto;border-radius:6px}
+      blockquote{margin:1em 0;padding:.4em 1.2em;border-left:4px solid #e8505b;background:#fbf4ea;border-radius:0 10px 10px 0}
+      pre{background:#2f2622;color:#f3e9da;padding:14px 18px;border-radius:10px;overflow:auto;font-size:.85em}
+      code{font-family:'JetBrains Mono',Consolas,monospace;font-size:.9em}:not(pre)>code{background:#f1e9de;padding:.1em .35em;border-radius:5px}
+      table{border-collapse:collapse;width:100%;margin:1em 0}td,th{border:1px solid #d7c8b6;padding:6px 10px;vertical-align:top}th{background:#f1e9de;text-align:left}
+      td p,th p{margin:0}hr{border:0;border-top:2px dashed #d7c8b6;margin:2em 0}
+      ul[data-type=taskList]{list-style:none;padding-left:4px}ul[data-type=taskList] li{display:flex;gap:8px}ul[data-type=taskList] li>label{flex:none}
+      mark{border-radius:3px;padding:0 2px}a{color:#c4452f}
+      .hljs-keyword,.hljs-built_in{color:#f29bb6}.hljs-string{color:#8fd18f}.hljs-number,.hljs-literal{color:#f7d84a}.hljs-comment{color:#a08f80;font-style:italic}.hljs-title,.hljs-function{color:#8cc1f0}
+      @page{margin:18mm}
+    </style></head><body><article class="doc">${html}</article></body></html>`;
+  }
+
+  async exportAs(kind) {
+    if (this.mode === 'source') this.setMode('visual');
+    const ext = { pdf: 'pdf', docx: 'docx', html: 'html', md: 'md', txt: 'txt' }[kind];
+    const names = { pdf: 'PDF', docx: 'Documento do Word', html: 'Página web', md: 'Markdown', txt: 'Texto' };
+    const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.' + ext) : this.suggestName() + '.' + ext;
+    const out = await window.shelf.dialog.save({ defaultPath: base, filters: [{ name: names[kind], extensions: [ext] }] });
+    if (!out) return;
+    try {
+      const html = this.editor.getHTML();
+      if (kind === 'md') await window.shelf.file.writeText(out, htmlToMd(html, out));
+      else if (kind === 'txt') await window.shelf.file.writeText(out, this.editor.getText({ blockSeparator: '\n' }));
+      else if (kind === 'html') await window.shelf.file.writeText(out, this.standaloneHtml(await this.inlineImages(html)));
+      else if (kind === 'pdf') {
+        toast('Gerando PDF…', 'info', 1500);
+        await window.shelf.exporter.pdf(this.standaloneHtml(html, { withFonts: true }), out);
+      } else if (kind === 'docx') {
+        const inl = await this.inlineImages(html);
+        await window.shelf.exporter.docx(this.docxHtml(inl), out, this.title);
+      }
+      toast(`Exportado: ${pathUtil.basename(out)}`);
+      if (kind === 'pdf' || kind === 'md' || kind === 'txt') window.shelf.library.upsert(out);
+    } catch (e) {
+      console.error(e);
+      toast('Falha ao exportar: ' + (e?.message || e), 'err', 5000);
+    }
+  }
+
+  docxHtml(html) {
+    const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+    doc.querySelectorAll('li[data-type="taskItem"]').forEach((li) => {
+      const checked = li.getAttribute('data-checked') === 'true';
+      li.querySelector('label')?.remove();
+      li.insertAdjacentText('afterbegin', checked ? '☑ ' : '☐ ');
+    });
+    doc.querySelectorAll('colgroup').forEach((c) => c.remove());
+    doc.querySelectorAll('pre').forEach((p) => (p.style.fontFamily = 'Consolas, monospace'));
+    return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:${cssFamily(this.baseFont())};font-size:${Math.round(this.baseSize() * 0.75)}pt">${doc.body.innerHTML}</body></html>`;
+  }
+
+  // ---------------- lifecycle ----------------
+  onActivate() {
+    setTimeout(() => (this.mode === 'visual' ? this.editor?.commands.focus() : null), 30);
+  }
+  destroy() {
+    this.autosave.cancel();
+    this.unsub?.();
+    this.cm?.destroy();
+    this.editor?.destroy();
+  }
+}
+
+export { EMBEDDED };

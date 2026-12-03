@@ -1,0 +1,406 @@
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu } from 'electron';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import zlib from 'node:zlib';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Library, SUPPORTED, idFor } from './library.mjs';
+import { JsonStore } from './store.mjs';
+import { systemFonts, GoogleFonts } from './fonts.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(__dirname, '..', 'dist');
+const DEV_URL = process.env.INKSHELF_DEV_URL;
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  { scheme: 'shelf', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: true } },
+]);
+
+if (process.env.INKSHELF_USERDATA) app.setPath('userData', process.env.INKSHELF_USERDATA);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+let win = null;
+let library = null;
+let settings = null;
+let gfonts = null;
+let forceClose = false;
+const exportPages = new Map();
+const pendingFiles = [];
+const dataDir = () => app.getPath('userData');
+
+const DEFAULT_SETTINGS = {
+  theme: 'light', // light | dark | system
+  readerMode: 'spread', // spread | flip | scroll
+  readerTheme: 'paper', // paper | sepia | night
+  readerZoom: 1,
+  editorFont: 'Literata',
+  editorFontSize: 17,
+  editorWidth: 780,
+  autosave: true,
+  spellcheck: true,
+  session: { tabs: [], active: null },
+  sidebarCollapsed: false,
+  sort: 'recent',
+  view: 'shelf',
+};
+
+function filesFromArgv(argv) {
+  return argv
+    .slice(1)
+    .filter((a) => !a.startsWith('-'))
+    .map((a) => path.resolve(a))
+    .filter((a) => SUPPORTED.includes(path.extname(a).toLowerCase()) && fs.existsSync(a));
+}
+
+function sendOpenFiles(files) {
+  if (!files.length) return;
+  if (win && !win.isDestroyed() && win.webContents && !win.webContents.isLoading()) {
+    win.webContents.send('app:open-files', files);
+  } else {
+    pendingFiles.push(...files);
+  }
+}
+
+app.on('second-instance', (_e, argv) => {
+  sendOpenFiles(filesFromArgv(argv));
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+function isDark() {
+  const t = settings.get('theme');
+  return t === 'dark' || (t === 'system' && nativeTheme.shouldUseDarkColors);
+}
+
+function overlayColors(dark = isDark()) {
+  return dark
+    ? { color: '#00000000', symbolColor: '#f3e9da', height: 44 }
+    : { color: '#00000000', symbolColor: '#4a3b30', height: 44 };
+}
+
+function createWindow() {
+  const bounds = settings.get('bounds') || { width: 1360, height: 860 };
+  win = new BrowserWindow({
+    ...bounds,
+    minWidth: 980,
+    minHeight: 640,
+    show: false,
+    backgroundColor: isDark() ? '#1d1916' : '#e9dfd2',
+    title: 'InkShelf',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: process.platform === 'darwin' ? undefined : overlayColors(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: true,
+    },
+  });
+  if (settings.get('maximized')) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.webContents.session.setSpellCheckerLanguages(['pt-BR', 'en-US']);
+  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
+  win.webContents.session.setPermissionCheckHandler(() => true);
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:|^mailto:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('app://') && !url.startsWith(DEV_URL || '@@')) {
+      e.preventDefault();
+      if (/^https?:|^mailto:/.test(url)) shell.openExternal(url);
+    }
+  });
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    if (params.misspelledWord) {
+      for (const s of params.dictionarySuggestions.slice(0, 6)) {
+        items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) });
+      }
+      if (!params.dictionarySuggestions.length) items.push({ label: 'Sem sugestões', enabled: false });
+      items.push({
+        label: 'Adicionar ao dicionário',
+        click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+      });
+      items.push({ type: 'separator' });
+    }
+    if (params.isEditable) {
+      items.push({ label: 'Recortar', role: 'cut' }, { label: 'Copiar', role: 'copy' }, { label: 'Colar', role: 'paste' });
+      items.push({ label: 'Selecionar tudo', role: 'selectAll' });
+    } else if (params.selectionText) {
+      items.push({ label: 'Copiar', role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  const saveBounds = () => {
+    if (!win || win.isDestroyed()) return;
+    settings.set('maximized', win.isMaximized());
+    if (!win.isMaximized() && !win.isMinimized()) settings.set('bounds', win.getBounds());
+  };
+  win.on('resize', saveBounds);
+  win.on('move', saveBounds);
+  win.on('close', (e) => {
+    if (!forceClose) {
+      e.preventDefault();
+      win.webContents.send('app:request-close');
+    }
+  });
+  win.webContents.on('did-finish-load', () => {
+    if (pendingFiles.length) {
+      win.webContents.send('app:open-files', pendingFiles.splice(0));
+    }
+  });
+
+  if (DEV_URL) win.loadURL(DEV_URL);
+  else win.loadURL('app://inkshelf/index.html');
+}
+
+function registerProtocols() {
+  protocol.handle('app', (req) => {
+    const url = new URL(req.url);
+    let rel = decodeURIComponent(url.pathname);
+    if (rel.startsWith('/__export/')) {
+      const html = exportPages.get(rel.slice(10));
+      return new Response(html || 'expired', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
+    if (rel === '/' || !rel) rel = '/index.html';
+    const file = path.normalize(path.join(DIST, rel));
+    if (!file.startsWith(DIST)) return new Response('forbidden', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  protocol.handle('shelf', async (req) => {
+    const url = new URL(req.url);
+    const p = decodeURIComponent(url.pathname.slice(1));
+    try {
+      await fs.promises.access(p);
+    } catch {
+      return new Response('not found', { status: 404 });
+    }
+    return net.fetch(pathToFileURL(p).toString());
+  });
+}
+
+function textFilters(kind) {
+  if (kind === 'image') return [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
+  if (kind === 'docs')
+    return [
+      { name: 'Documentos suportados', extensions: ['pdf', 'epub', 'md', 'markdown', 'txt', 'inks'] },
+      { name: 'PDF', extensions: ['pdf'] },
+      { name: 'EPUB', extensions: ['epub'] },
+      { name: 'Markdown', extensions: ['md', 'markdown'] },
+      { name: 'Texto', extensions: ['txt'] },
+      { name: 'Documento InkShelf', extensions: ['inks'] },
+    ];
+  return [];
+}
+
+function registerIpc() {
+  ipcMain.handle('settings:get', () => settings.get());
+  ipcMain.handle('settings:set', (_e, patch) => {
+    settings.merge(patch);
+    if ('theme' in patch && win) {
+      try {
+        win.setTitleBarOverlay(overlayColors());
+      } catch { /* not supported */ }
+      win.setBackgroundColor(isDark() ? '#1d1916' : '#e9dfd2');
+    }
+    return settings.get();
+  });
+  ipcMain.handle('theme:systemDark', () => nativeTheme.shouldUseDarkColors);
+  nativeTheme.on('updated', () => win?.webContents.send('theme:system-changed', nativeTheme.shouldUseDarkColors));
+  ipcMain.handle('win:overlay', (_e, dark) => {
+    try {
+      win.setTitleBarOverlay(overlayColors(dark));
+    } catch { /* ignore */ }
+  });
+  ipcMain.handle('win:fullscreen', (_e, on) => {
+    win.setFullScreen(on ?? !win.isFullScreen());
+    return win.isFullScreen();
+  });
+
+  // ---------- Library ----------
+  ipcMain.handle('library:list', () => library.list());
+  ipcMain.handle('library:addFolder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Escolha uma pasta para acompanhar', properties: ['openDirectory', 'multiSelections'] });
+    if (r.canceled) return library.list();
+    r.filePaths.forEach((f) => library.addFolder(f));
+    return library.list();
+  });
+  ipcMain.handle('library:removeFolder', (_e, dir) => {
+    library.removeFolder(dir);
+    return library.list();
+  });
+  ipcMain.handle('library:import', async (_e, paths) => {
+    let files = paths;
+    if (!files) {
+      const r = await dialog.showOpenDialog(win, { title: 'Importar arquivos', properties: ['openFile', 'multiSelections'], filters: textFilters('docs') });
+      if (r.canceled) return [];
+      files = r.filePaths;
+    }
+    return files.map((f) => library.upsert(f, 'manual', true)).filter(Boolean);
+  });
+  ipcMain.handle('library:upsert', (_e, file) => library.upsert(file, 'manual', true));
+  ipcMain.handle('library:update', (_e, id, patch) => library.update(id, patch));
+  ipcMain.handle('library:remove', (_e, id) => library.remove(id));
+  ipcMain.handle('library:saveCover', (_e, id, dataUrl) => {
+    const file = library.saveCover(id, dataUrl);
+    return file;
+  });
+  ipcMain.handle('library:customCover', async (_e, id, clear) => {
+    if (clear) return library.update(id, { customCover: null });
+    const r = await dialog.showOpenDialog(win, { title: 'Escolha uma imagem de capa', properties: ['openFile'], filters: textFilters('image') });
+    if (r.canceled) return null;
+    return library.setCustomCover(id, r.filePaths[0]);
+  });
+  ipcMain.handle('library:idFor', (_e, p) => idFor(p));
+
+  // ---------- Files ----------
+  ipcMain.handle('file:read', (_e, p) => fs.promises.readFile(p));
+  ipcMain.handle('file:readText', (_e, p) => fs.promises.readFile(p, 'utf8'));
+  ipcMain.handle('file:readInks', async (_e, p) => JSON.parse(zlib.gunzipSync(await fs.promises.readFile(p)).toString('utf8')));
+  ipcMain.handle('file:writeText', async (_e, p, text) => {
+    await fs.promises.writeFile(p, text, 'utf8');
+    library.upsert(p, 'manual');
+    return true;
+  });
+  ipcMain.handle('file:writeInks', async (_e, p, doc) => {
+    await fs.promises.writeFile(p, zlib.gzipSync(Buffer.from(JSON.stringify(doc), 'utf8')));
+    library.upsert(p, 'manual');
+    return true;
+  });
+  ipcMain.handle('file:writeBinary', async (_e, p, bytes) => {
+    await fs.promises.writeFile(p, Buffer.from(bytes));
+    return true;
+  });
+  ipcMain.handle('file:exists', (_e, p) => fs.existsSync(p));
+  ipcMain.handle('file:stat', async (_e, p) => {
+    try {
+      const s = await fs.promises.stat(p);
+      return { size: s.size, mtime: s.mtimeMs };
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('file:showInFolder', (_e, p) => shell.showItemInFolder(p));
+  ipcMain.handle('file:openExternal', (_e, url) => shell.openExternal(url));
+  ipcMain.handle('dialog:open', async (_e, kind = 'docs', multi = true) => {
+    const r = await dialog.showOpenDialog(win, {
+      properties: ['openFile', ...(multi ? ['multiSelections'] : [])],
+      filters: textFilters(kind),
+    });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:save', async (_e, { defaultPath, filters }) => {
+    const r = await dialog.showSaveDialog(win, {
+      defaultPath: defaultPath && !path.isAbsolute(defaultPath) ? path.join(app.getPath('documents'), defaultPath) : defaultPath,
+      filters,
+    });
+    return r.canceled ? null : r.filePath;
+  });
+  ipcMain.handle('dialog:confirm', async (_e, { message, detail, buttons, cancelId = 0, defaultId = 0 }) => {
+    const r = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons, cancelId, defaultId, noLink: true });
+    return r.response;
+  });
+  ipcMain.handle('doc:saveAsset', async (_e, docPath, bytes, ext) => {
+    const dir = path.join(path.dirname(docPath), path.basename(docPath, path.extname(docPath)) + '-imagens');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const file = path.join(dir, `img-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}.${ext || 'png'}`);
+    await fs.promises.writeFile(file, Buffer.from(bytes));
+    return file;
+  });
+
+  // ---------- Annotations ----------
+  const annDir = () => path.join(dataDir(), 'annotations');
+  ipcMain.handle('ann:get', async (_e, filePath) => {
+    try {
+      return JSON.parse(await fs.promises.readFile(path.join(annDir(), idFor(filePath) + '.json'), 'utf8'));
+    } catch {
+      return { highlights: [], bookmarks: [] };
+    }
+  });
+  ipcMain.handle('ann:set', async (_e, filePath, data) => {
+    await fs.promises.mkdir(annDir(), { recursive: true });
+    await fs.promises.writeFile(path.join(annDir(), idFor(filePath) + '.json'), JSON.stringify(data));
+    return true;
+  });
+
+  // ---------- Fonts ----------
+  ipcMain.handle('fonts:system', () => systemFonts());
+  ipcMain.handle('gfonts:catalog', () => gfonts.catalog());
+  ipcMain.handle('gfonts:installed', () => gfonts.installed());
+  ipcMain.handle('gfonts:install', (_e, family, variants) => gfonts.install(family, variants));
+  ipcMain.handle('gfonts:remove', (_e, family) => gfonts.remove(family));
+
+  // ---------- Export ----------
+  ipcMain.handle('export:pdf', async (_e, html, outPath) => {
+    const token = `${Date.now()}.html`;
+    exportPages.set(token, html);
+    const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+    try {
+      await w.loadURL(`app://inkshelf/__export/${token}`);
+      await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
+      await new Promise((r) => setTimeout(r, 400));
+      const pdf = await w.webContents.printToPDF({
+        pageSize: 'A4',
+        printBackground: true,
+        margins: { marginType: 'custom', top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 },
+      });
+      await fs.promises.writeFile(outPath, pdf);
+    } finally {
+      w.destroy();
+      exportPages.delete(token);
+    }
+    return true;
+  });
+  ipcMain.handle('export:docx', async (_e, html, outPath, title) => {
+    const mod = await import('@turbodocx/html-to-docx');
+    const HTMLtoDOCX = mod.default || mod;
+    const buf = await HTMLtoDOCX(html, null, {
+      title: title || 'Documento',
+      creator: 'InkShelf',
+      font: 'Calibri',
+      table: { row: { cantSplit: true } },
+      lineNumber: false,
+      pageNumber: false,
+    });
+    await fs.promises.writeFile(outPath, Buffer.from(buf));
+    return true;
+  });
+
+  // ---------- App lifecycle ----------
+  ipcMain.handle('app:takeOpenFiles', () => pendingFiles.splice(0));
+  ipcMain.handle('app:closeConfirmed', () => {
+    forceClose = true;
+    settings.flush();
+    library.close();
+    win?.close();
+  });
+  ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion() }));
+}
+
+app.whenReady().then(() => {
+  settings = new JsonStore(path.join(dataDir(), 'settings.json'), DEFAULT_SETTINGS);
+  library = new Library(dataDir(), (list) => win?.webContents.send('library:changed', list));
+  gfonts = new GoogleFonts(dataDir());
+  Menu.setApplicationMenu(null);
+  registerProtocols();
+  registerIpc();
+  const initial = filesFromArgv(process.argv);
+  pendingFiles.push(...initial);
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  settings?.flush();
+  library?.close();
+  app.quit();
+});

@@ -1,0 +1,171 @@
+import { h, icon, toast, confirm, pathUtil } from '../ui/ui.js';
+import { state, setSetting, on } from '../lib/state.js';
+import { actions } from '../lib/actions.js';
+import { fontPicker, googleFontsModal, loadGoogleInstalled, googleInstalled, cssFamily } from '../editor/fonts.js';
+
+export class SettingsView {
+  constructor(root) {
+    this.root = root;
+    root.classList.add('settings');
+    this.unsub = [on('settings', () => this.render()), on('library', () => this.render())];
+    this.render();
+  }
+  get title() {
+    return 'Configurações';
+  }
+
+  section(title, sub, ico, color, ...children) {
+    return h('section.set-card', {}, h('div.set-head', {}, h('span.set-ico', { style: { background: color } }, icon(ico)), h('div', {}, h('h3', {}, title), h('p', {}, sub))), ...children);
+  }
+  row(label, hint, control) {
+    return h('div.set-row', {}, h('div', {}, h('b', {}, label), hint ? h('small', {}, hint) : null), control);
+  }
+  toggle(key, def = true) {
+    const input = h('input', { type: 'checkbox', checked: state.settings[key] ?? def });
+    input.addEventListener('change', () => setSetting({ [key]: input.checked }));
+    return h('label.switch', {}, input, h('i'));
+  }
+  choice(key, options) {
+    return h(
+      'div.seg',
+      {},
+      options.map(([v, label, ico]) =>
+        h('button', { class: state.settings[key] === v ? 'on' : '', onclick: () => setSetting({ [key]: v }) }, ico ? icon(ico) : null, label),
+      ),
+    );
+  }
+
+  async render() {
+    const s = state.settings;
+    const themeCard = (id, label, cls) =>
+      h(
+        'button.theme-card',
+        { class: (s.theme === id ? 'on ' : '') + cls, onclick: () => setSetting({ theme: id }) },
+        h('div.tc-prev', {}, h('i.tc-rail'), h('i.tc-a'), h('i.tc-b'), h('i.tc-c')),
+        h('span', {}, label),
+      );
+    const fontBtn = h('button.btn.raised', {}, h('span', { style: { fontFamily: cssFamily(s.editorFont || 'Literata') } }, s.editorFont || 'Literata'), icon('ChevronDown'));
+    fontBtn.onclick = () => fontPicker(fontBtn, s.editorFont, (f) => setSetting({ editorFont: f }));
+    const size = h('input.input', { type: 'number', min: 11, max: 32, value: s.editorFontSize || 17, style: { width: '90px' } });
+    size.onchange = () => setSetting({ editorFontSize: parseInt(size.value, 10) || 17 });
+
+    const gList = h(
+      'div.gf-installed',
+      {},
+      googleInstalled().length
+        ? googleInstalled().map((g) =>
+            h(
+              'span.gf-chip',
+              { style: { fontFamily: `"${g.family}"` } },
+              g.family,
+              h('button', {
+                title: 'Remover',
+                onclick: async () => {
+                  await window.shelf.fonts.gRemove(g.family);
+                  await loadGoogleInstalled();
+                  this.render();
+                },
+              }, icon('X')),
+            ),
+          )
+        : h('small', { style: { color: 'var(--muted)' } }, 'Nenhuma fonte baixada ainda.'),
+    );
+
+    const paths = (this.paths ||= await window.shelf.app.paths());
+    const body = h(
+      'div.set-wrap',
+      {},
+      h('header.set-title', {}, h('img', { src: './logo.svg' }), h('div', {}, h('h1', {}, 'Configurações'), h('p', {}, 'Deixe a InkShelf do seu jeito.'))),
+      this.section(
+        'Aparência',
+        'Tema claro, escuro ou igual ao Windows.',
+        'Palette',
+        'var(--purple)',
+        h('div.theme-cards', {}, themeCard('light', 'Claro', 'light'), themeCard('dark', 'Escuro', 'dark'), themeCard('system', 'Igual ao sistema', 'system')),
+      ),
+      this.section(
+        'Biblioteca',
+        'Pastas acompanhadas aparecem na estante automaticamente.',
+        'Library',
+        'var(--coral)',
+        h(
+          'div.set-folders',
+          {},
+          state.folders.length
+            ? state.folders.map((f) =>
+                h('div.folder-row', {}, icon('Folder'), h('span', { title: f }, f), h('button.icon-btn.sm', { title: 'Parar de acompanhar', onclick: () => window.shelf.library.removeFolder(f) }, icon('X'))),
+              )
+            : h('small', { style: { color: 'var(--muted)' } }, 'Nenhuma pasta acompanhada.'),
+        ),
+        h('div.row', { style: { justifyContent: 'flex-start', marginTop: '12px' } }, h('button.btn.coral.sm', { onclick: () => window.shelf.library.addFolder() }, icon('FolderPlus'), 'Adicionar pasta'), h('button.btn.raised.sm', { onclick: () => window.shelf.library.import() }, icon('Upload'), 'Importar arquivos')),
+        this.row(
+          'Itens ocultos',
+          `${state.items.filter((i) => i.hidden).length} itens removidos da estante (o arquivo continua no disco).`,
+          h('button.btn.sm.raised', {
+            onclick: async () => {
+              for (const it of state.items.filter((i) => i.hidden)) await window.shelf.library.update(it.id, { hidden: false });
+              toast('Itens restaurados');
+            },
+          }, icon('Undo2'), 'Restaurar'),
+        ),
+      ),
+      this.section(
+        'Leitor',
+        'Como PDFs e EPUBs abrem.',
+        'BookOpen',
+        'var(--orange)',
+        this.row('Modo padrão', 'Você pode trocar a qualquer momento na barra amarela.', this.choice('readerMode', [['spread', 'Página dupla', 'BookOpen'], ['flip', 'Livro 3D', 'BookOpenText'], ['scroll', 'Rolagem', 'ScrollText']])),
+        this.row('Cor do papel', null, this.choice('readerTheme', [['paper', 'Papel'], ['sepia', 'Sépia'], ['night', 'Noite']])),
+      ),
+      this.section(
+        'Editor',
+        'Padrões para Markdown e texto puro.',
+        'PenLine',
+        'var(--blue)',
+        this.row('Fonte do texto', 'Embutidas, baixadas do Google Fonts ou do sistema.', fontBtn),
+        this.row('Tamanho base', 'Em pixels.', size),
+        this.row('Largura da página', null, this.choice('editorWidth', [[640, 'Estreita'], [780, 'Normal'], [980, 'Larga']])),
+        this.row('Salvar automaticamente', 'Salva arquivos já existentes enquanto você escreve.', this.toggle('autosave')),
+        this.row('Corretor ortográfico', 'Português e inglês. Vale para documentos abertos depois.', this.toggle('spellcheck')),
+      ),
+      this.section(
+        'Fontes do Google',
+        'Baixe fontes para usar offline em qualquer documento.',
+        'Type',
+        'var(--green)',
+        gList,
+        h('div.row', { style: { justifyContent: 'flex-start', marginTop: '12px' } }, h('button.btn.sm.purple', { onclick: () => googleFontsModal().then(() => this.render()) }, icon('Download'), 'Procurar no Google Fonts')),
+      ),
+      this.section(
+        'Sobre',
+        `InkShelf ${paths.version} · seus dados ficam em ${paths.userData}`,
+        'Info',
+        'var(--yellow)',
+        h(
+          'div.about',
+          {},
+          h('p', {}, 'Estante, leitor e editor de textos. PDF via pdf.js, EPUB via epub.js, editor TipTap, virada de página com StPageFlip e ícones Lucide.'),
+          h('div.kbd-grid', {}, ...[
+            ['Ctrl + N', 'Novo documento'],
+            ['Ctrl + O', 'Abrir arquivo'],
+            ['Ctrl + S', 'Salvar'],
+            ['Ctrl + Shift + S', 'Salvar como'],
+            ['Ctrl + F / H', 'Localizar / substituir'],
+            ['Ctrl + W', 'Fechar aba'],
+            ['Ctrl + Tab', 'Próxima aba'],
+            ['Ctrl + K', 'Buscar na estante · link no editor'],
+            ['← →', 'Virar página'],
+            ['B', 'Marcar página no leitor'],
+            ['F11', 'Tela cheia'],
+            ['Ctrl + P', 'Exportar PDF'],
+          ].map(([k, d]) => h('div', {}, h('span.kbd', {}, k), h('span', {}, d)))),
+        ),
+      ),
+    );
+    this.root.replaceChildren(body);
+  }
+
+  destroy() {
+    this.unsub.forEach((u) => u());
+  }
+}

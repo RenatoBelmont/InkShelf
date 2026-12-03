@@ -1,0 +1,373 @@
+import ePub from 'epubjs';
+import { h, icon, debounce, toast, showMenu } from '../ui/ui.js';
+import { state, setSetting } from '../lib/state.js';
+import { ReaderBase } from './reader-base.js';
+
+const THEMES = {
+  paper: { color: '#1f1a17', bg: '#fcf3e1' },
+  sepia: { color: '#4a3524', bg: '#f1dfbf' },
+  night: { color: '#e9dfcf', bg: '#221c18' },
+};
+const FONTS = [
+  ['', 'Original do livro'],
+  ['Georgia, serif', 'Georgia'],
+  ["'Palatino Linotype', Palatino, serif", 'Palatino'],
+  ["'Book Antiqua', 'Times New Roman', serif", 'Clássica'],
+  ["'Segoe UI', system-ui, sans-serif", 'Segoe UI'],
+  ['Verdana, sans-serif', 'Verdana'],
+  ["Consolas, 'Courier New', monospace", 'Mono'],
+];
+const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2];
+
+export class EpubReader extends ReaderBase {
+  constructor(root, opts) {
+    super(root, opts);
+    this.zoomIdx = ZOOMS.indexOf(state.settings.epubZoom || 1);
+    if (this.zoomIdx < 0) this.zoomIdx = 3;
+    this.font = state.settings.epubFont || '';
+    this.lineHeight = state.settings.epubLineHeight || 1.6;
+  }
+
+  modes() {
+    return [
+      { id: 'spread', label: 'Página dupla', icon: 'BookOpen' },
+      { id: 'flip', label: 'Livro 3D', icon: 'BookOpenText', disabled: 'O livro 3D está disponível para PDFs. EPUBs usam a página dupla.' },
+      { id: 'scroll', label: 'Rolagem', icon: 'ScrollText' },
+    ];
+  }
+
+  extraTools() {
+    return h('button.r-tool', { title: 'Fonte e espaçamento', onclick: (e) => this.typeMenu(e.currentTarget) }, icon('Type'));
+  }
+
+  async load() {
+    this.buildChrome();
+    this.stage.append(h('div.r-loading', {}, h('div.spinner'), 'Abrindo livro…'));
+    await this.loadAnnotations();
+    try {
+      const data = await window.shelf.file.read(this.path);
+      this.book = ePub(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+      await this.book.ready;
+    } catch (e) {
+      this.stage.replaceChildren(h('div.r-empty', {}, icon('FileWarning'), 'Não foi possível abrir este EPUB.', h('small', {}, String(e?.message || e))));
+      return;
+    }
+    this.toc = this.book.navigation?.toc || [];
+    this.cfi = this.item?.position || this.ann.position || undefined;
+    this.applyMode();
+    this.ro = new ResizeObserver(debounce(() => this.rendition?.resize(), 200));
+    this.ro.observe(this.stage);
+    if (this.item) window.shelf.library.update(this.item.id, { lastOpened: Date.now() });
+    this.prepareLocations();
+  }
+
+  async prepareLocations() {
+    try {
+      if (this.ann.locations) this.book.locations.load(this.ann.locations);
+      else {
+        await this.book.locations.generate(1400);
+        this.ann.locations = this.book.locations.save();
+        this.saveAnn();
+      }
+      this.locationsReady = true;
+      if (this.lastLoc) this.onRelocated(this.lastLoc);
+    } catch (e) {
+      console.warn('locations', e);
+    }
+  }
+
+  applyMode() {
+    const cfi = this.lastLoc?.start?.cfi || this.cfi;
+    this.rendition?.destroy();
+    this.stage.replaceChildren();
+    this.stage.dataset.mode = this.mode;
+    this.host = h('div.epub-host');
+    this.frame = h('div.epub-book', { class: this.mode }, this.host);
+    this.stage.append(this.frame);
+    const scroll = this.mode === 'scroll';
+    this.rendition = this.book.renderTo(this.host, {
+      width: '100%',
+      height: '100%',
+      flow: scroll ? 'scrolled' : 'paginated',
+      manager: scroll ? 'continuous' : 'default',
+      spread: scroll ? 'none' : 'auto',
+      minSpreadWidth: 760,
+      allowScriptedContent: false,
+      gap: 80,
+    });
+    this.registerThemes();
+    this.rendition.on('relocated', (loc) => this.onRelocated(loc));
+    this.rendition.on('selected', (cfiRange, contents) => this.onSelected(cfiRange, contents));
+    this.rendition.on('keyup', (e) => this.onKey(e));
+    this.rendition.hooks.content.register((contents) => {
+      contents.document.addEventListener('wheel', (e) => {
+        if (this.mode === 'scroll') return;
+        if (Math.abs(e.deltaY) < 30) return;
+        this.wheelNav(e.deltaY > 0 ? 1 : -1);
+      });
+    });
+    this.rendition.display(cfi || undefined).catch(() => this.rendition.display());
+    this.renderHighlights();
+  }
+
+  wheelNav = debounce((d) => (d > 0 ? this.next() : this.prev()), 120);
+
+  registerThemes() {
+    for (const [id, t] of Object.entries(THEMES)) {
+      this.rendition.themes.register(id, {
+        'html, body': { color: `${t.color} !important`, background: 'transparent !important' },
+        'p, li, span, div, h1, h2, h3, h4, h5, h6, blockquote': { color: `${t.color} !important` },
+        a: { color: id === 'night' ? '#f7c76a !important' : '#c4452f !important' },
+        '::selection': { background: 'rgba(242,118,58,.35)' },
+        img: { 'max-width': '100% !important' },
+      });
+    }
+    this.applyTypography();
+  }
+
+  applyTypography() {
+    if (!this.rendition) return;
+    this.rendition.themes.select(this.root.dataset.rtheme || 'paper');
+    this.rendition.themes.fontSize(Math.round(ZOOMS[this.zoomIdx] * 100) + '%');
+    if (this.font) this.rendition.themes.override('font-family', this.font, true);
+    else this.rendition.themes.override('font-family', '');
+    this.rendition.themes.override('line-height', String(this.lineHeight), true);
+    this.updateZoomLabel();
+  }
+
+  onThemeChange() {
+    this.applyTypography();
+  }
+
+  updateZoomLabel() {
+    this.zoomLabel.textContent = Math.round(ZOOMS[this.zoomIdx] * 100) + '%';
+  }
+
+  zoom(dir) {
+    this.zoomIdx = Math.min(ZOOMS.length - 1, Math.max(0, this.zoomIdx + dir));
+    setSetting({ epubZoom: ZOOMS[this.zoomIdx] });
+    this.applyTypography();
+  }
+
+  typeMenu(anchor) {
+    showMenu(
+      anchor,
+      [
+        { header: 'Fonte' },
+        ...FONTS.map(([f, label]) => ({
+          label,
+          labelStyle: { fontFamily: f || 'inherit' },
+          icon: this.font === f ? 'Check' : 'Dot',
+          onClick: () => {
+            this.font = f;
+            setSetting({ epubFont: f });
+            this.applyTypography();
+          },
+        })),
+        { sep: true },
+        { header: 'Entrelinha' },
+        ...[1.3, 1.6, 1.9, 2.2].map((lh) => ({
+          label: { 1.3: 'Compacta', 1.6: 'Normal', 1.9: 'Arejada', 2.2: 'Bem aberta' }[lh],
+          icon: this.lineHeight === lh ? 'Check' : 'Dot',
+          onClick: () => {
+            this.lineHeight = lh;
+            setSetting({ epubLineHeight: lh });
+            this.applyTypography();
+          },
+        })),
+      ],
+      { align: 'end' },
+    );
+  }
+
+  chapterOf(href) {
+    const clean = (s) => (s || '').split('#')[0].replace(/^.*\//, '');
+    const target = clean(href);
+    let found = null;
+    const walk = (items) => {
+      for (const it of items) {
+        if (clean(it.href) === target) found = it;
+        if (it.subitems?.length) walk(it.subitems);
+      }
+    };
+    walk(this.toc);
+    return found?.label?.trim() || '';
+  }
+
+  onRelocated(loc) {
+    this.lastLoc = loc;
+    const start = loc.start;
+    const chapter = this.chapterOf(start.href);
+    this.chapter = chapter;
+    let frac = 0;
+    if (this.locationsReady) frac = this.book.locations.percentageFromCfi(start.cfi) || 0;
+    else frac = start.percentage || 0;
+    if (loc.atEnd) frac = 1;
+    const pg = start.displayed ? `${start.displayed.page}/${start.displayed.total}` : '';
+    const label = [chapter, pg && `pág. ${pg}`].filter(Boolean).join(' · ') || '—';
+    this.updateProgress(frac, label, this.locationsReady || loc.atEnd ? Math.round(frac * 100) + '%' : '…');
+    this.slider.disabled = !this.locationsReady;
+    this.ann.position = start.cfi;
+    this.saveProgress({ progress: frac, position: start.cfi, lastOpened: Date.now() });
+  }
+
+  async next() {
+    if (!this.rendition) return;
+    this.turnAnim(1);
+    await this.rendition.next();
+  }
+  async prev() {
+    if (!this.rendition) return;
+    this.turnAnim(-1);
+    await this.rendition.prev();
+  }
+  turnAnim(dir) {
+    if (this.mode === 'scroll') return;
+    this.frame.classList.remove('turn-next', 'turn-prev');
+    void this.frame.offsetWidth;
+    this.frame.classList.add(dir > 0 ? 'turn-next' : 'turn-prev');
+  }
+  goToFraction(f) {
+    if (!this.locationsReady) {
+      if (f === 0) this.rendition.display(0);
+      return;
+    }
+    const cfi = this.book.locations.cfiFromPercentage(f);
+    this.rendition.display(cfi);
+  }
+  onSlider(f, commit) {
+    this.pctLabel.textContent = Math.round(f * 100) + '%';
+    if (commit) this.goToFraction(f);
+  }
+
+  // ---------- highlights ----------
+  onSelected(cfiRange, contents) {
+    const range = contents.range(cfiRange);
+    const text = range.toString().replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const frame = contents.document.defaultView.frameElement.getBoundingClientRect();
+    const r = range.getBoundingClientRect();
+    const box = { left: frame.left + r.left, width: r.width, bottom: frame.top + r.bottom, top: frame.top + r.top };
+    const make = (color) => {
+      if (color) this.hlColor = color;
+      const hl = this.addHighlight({ cfi: cfiRange, text, label: this.chapter || 'Trecho', color: this.hlColor });
+      contents.window.getSelection().removeAllRanges();
+      return hl;
+    };
+    if (this.tool === 'highlight') {
+      make();
+      return;
+    }
+    this.selectionPopover(box, {
+      onColor: (c) => make(c),
+      onNote: () => this.editNote(make()),
+      onCopy: () => navigator.clipboard.writeText(text).then(() => toast('Texto copiado')),
+    });
+  }
+
+  renderHighlights(removed) {
+    if (!this.rendition) return;
+    const shown = (this.shown ||= new Map());
+    if (removed && shown.has(removed.id)) {
+      this.rendition.annotations.remove(removed.cfi, 'highlight');
+      shown.delete(removed.id);
+    }
+    for (const hl of this.ann.highlights) {
+      const prev = shown.get(hl.id);
+      if (prev && prev.color === hl.color && prev.rendition === this.rendition) continue;
+      if (prev) this.rendition.annotations.remove(hl.cfi, 'highlight');
+      this.rendition.annotations.highlight(
+        hl.cfi,
+        { id: hl.id },
+        (e) => {
+          this.selectionPopover(
+            { left: e.clientX - 10, width: 20, bottom: e.clientY + 6 },
+            { existing: hl, onColor: (c) => this.recolor(hl, c), onNote: () => this.editNote(hl), onCopy: () => navigator.clipboard.writeText(hl.text) },
+          );
+        },
+        'epub-hl',
+        { fill: hl.color, 'fill-opacity': '0.42', 'mix-blend-mode': 'multiply' },
+      );
+      shown.set(hl.id, { color: hl.color, rendition: this.rendition });
+    }
+  }
+  onAnnotationsChanged(removed) {
+    this.renderHighlights(removed);
+    if (this.sideOpen && this.sideTab === 'notes') this.renderNotes();
+  }
+  deleteHighlight(hl) {
+    this.ann.highlights = this.ann.highlights.filter((x) => x.id !== hl.id);
+    this.saveAnn();
+    this.onAnnotationsChanged(hl);
+  }
+  goToHighlight(hl) {
+    this.rendition.display(hl.cfi);
+  }
+  compareLoc(a, b) {
+    try {
+      return new ePub.CFI().compare(a.cfi, b.cfi);
+    } catch {
+      return 0;
+    }
+  }
+  locLabel(x) {
+    return x.label || 'Trecho';
+  }
+  currentBookmarkLoc() {
+    const s = this.lastLoc?.start;
+    if (!s) return null;
+    const pct = this.locationsReady ? ` · ${Math.round((this.book.locations.percentageFromCfi(s.cfi) || 0) * 100)}%` : '';
+    return { cfi: s.cfi, label: (this.chapter || 'Posição') + pct };
+  }
+  sameBookmark(a) {
+    const loc = this.lastLoc;
+    if (!loc || !a.cfi) return false;
+    try {
+      const c = new ePub.CFI();
+      return c.compare(a.cfi, loc.start.cfi) >= 0 && c.compare(a.cfi, loc.end.cfi) <= 0;
+    } catch {
+      return a.cfi === loc.start.cfi;
+    }
+  }
+  goToBookmark(b) {
+    this.rendition.display(b.cfi);
+  }
+
+  // ---------- toc / search ----------
+  async getToc() {
+    const map = (list) => list.map((t) => ({ title: (t.label || '').trim(), href: t.href, items: t.subitems?.length ? map(t.subitems) : [] }));
+    return map(this.toc);
+  }
+  goToTocItem(it) {
+    this.rendition.display(it.href);
+  }
+  async search(q, add, token) {
+    for (const item of this.book.spine.spineItems) {
+      if (this.searchToken !== token) return;
+      try {
+        await item.load(this.book.load.bind(this.book));
+        const found = item.find(q) || [];
+        const label = this.chapterOf(item.href) || 'Capítulo';
+        if (found.length) add(found.slice(0, 30).map((f) => ({ cfi: f.cfi, excerpt: f.excerpt, label })));
+        item.unload();
+      } catch { /* ignore */ }
+    }
+  }
+  goToSearchHit(hit) {
+    this.rendition.display(hit.cfi).then(() => {
+      try {
+        this.rendition.annotations.highlight(hit.cfi, {}, null, 'search-flash', { fill: '#f2763a', 'fill-opacity': '0.4' });
+        setTimeout(() => this.rendition.annotations.remove(hit.cfi, 'highlight'), 3000);
+      } catch { /* ignore */ }
+    });
+  }
+
+  destroy() {
+    this.ro?.disconnect();
+    this.saveAnn.flush?.();
+    try {
+      this.rendition?.destroy();
+      this.book?.destroy();
+    } catch { /* ignore */ }
+  }
+}

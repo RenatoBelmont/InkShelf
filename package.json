@@ -1,0 +1,149 @@
+{
+  "name": "inkshelf",
+  "version": "1.0.0",
+  "description": "InkShelf — estante, leitor e editor de textos",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "dev": "vite --config vite.config.mjs",
+    "build:renderer": "vite build --config vite.config.mjs",
+    "start": "npm run build:renderer && electron . --no-sandbox",
+    "dist:win": "npm run build:renderer && node build/build-win.cjs"
+  },
+  "keywords": [],
+  "author": "InkShelf",
+  "license": "ISC",
+  "devDependencies": {
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@fontsource/caveat": "^5.3.0",
+    "@fontsource/courier-prime": "^5.3.0",
+    "@fontsource/crimson-pro": "^5.3.0",
+    "@fontsource/eb-garamond": "^5.3.0",
+    "@fontsource/fredoka": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/literata": "^5.3.0",
+    "@fontsource/lora": "^5.3.0",
+    "@fontsource/merriweather": "^5.3.0",
+    "@fontsource/nunito": "^5.3.0",
+    "@fontsource/playfair-display": "^5.3.0",
+    "@fontsource/space-mono": "^5.3.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-code-block-lowlight": "^3.35.1",
+    "@tiptap/extension-highlight": "^3.35.1",
+    "@tiptap/extension-image": "^3.35.1",
+    "@tiptap/extension-list": "^3.35.1",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/extension-subscript": "^3.35.1",
+    "@tiptap/extension-superscript": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/extension-text-align": "^3.35.1",
+    "@tiptap/extension-text-style": "^3.35.1",
+    "@tiptap/extension-typography": "^3.35.1",
+    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "codemirror": "^6.0.2",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "epubjs": "^0.3.93",
+    "lowlight": "^3.3.0",
+    "lucide": "^1.87.0",
+    "markdown-it": "^15.0.3",
+    "markdown-it-task-lists": "^2.1.1",
+    "page-flip": "^2.0.7",
+    "pdfjs-dist": "^6.5.438",
+    "resedit": "^3.1.1",
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "@turbodocx/html-to-docx": "^1.24.0",
+    "chokidar": "^6.0.0",
+    "font-list": "^2.1.0"
+  },
+  "productName": "InkShelf",
+  "build": {
+    "appId": "app.inkshelf.desktop",
+    "productName": "InkShelf",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/font-list/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "afterPack": "build/afterPack.cjs",
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "InkShelf",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "language": "1046",
+      "artifactName": "InkShelf-Setup-${version}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "md",
+        "name": "Markdown",
+        "description": "Documento Markdown",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      },
+      {
+        "ext": "markdown",
+        "name": "Markdown",
+        "description": "Documento Markdown",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      },
+      {
+        "ext": "txt",
+        "name": "Texto",
+        "description": "Documento de texto",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      },
+      {
+        "ext": "inks",
+        "name": "InkShelf",
+        "description": "Documento InkShelf",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      },
+      {
+        "ext": "pdf",
+        "name": "PDF",
+        "description": "Documento PDF",
+        "icon": "build/icon.ico",
+        "role": "Viewer"
+      },
+      {
+        "ext": "epub",
+        "name": "EPUB",
+        "description": "Livro EPUB",
+        "icon": "build/icon.ico",
+        "role": "Viewer"
+      }
+    ],
+    "publish": null
+  }
+}
