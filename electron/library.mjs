@@ -5,11 +5,11 @@ import zlib from 'node:zlib';
 import { watch } from 'chokidar';
 import { JsonStore } from './store.mjs';
 
-export const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks'];
+export const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc'];
 
 export const idFor = (p) => crypto.createHash('sha1').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 16);
 
-const typeOf = (ext) => ({ '.pdf': 'pdf', '.epub': 'epub', '.md': 'md', '.markdown': 'md', '.txt': 'txt', '.inks': 'inks' })[ext] || null;
+const typeOf = (ext) => ({ '.pdf': 'pdf', '.epub': 'epub', '.md': 'md', '.markdown': 'md', '.txt': 'txt', '.inks': 'inks', '.docx': 'word', '.doc': 'word' })[ext] || null;
 
 /** Reads light metadata from text-based documents (title, first image). */
 function textMeta(file, type) {
@@ -27,6 +27,7 @@ function textMeta(file, type) {
       }
       return meta;
     }
+    if (type === 'word') return meta;
     const fd = fs.openSync(file, 'r');
     const buf = Buffer.alloc(65536);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
@@ -123,6 +124,7 @@ export class Library {
       addedAt: prev?.addedAt || Date.now(),
       lastOpened: prev?.lastOpened || 0,
       favorite: prev?.favorite || false,
+      tags: prev?.tags || [],
       hidden: prev?.hidden || false,
       progress: prev?.progress || 0,
       position: prev?.position ?? null,
@@ -135,7 +137,7 @@ export class Library {
       source: prev?.source === 'manual' ? 'manual' : source,
       metaDone: changed ? false : prev?.metaDone || false,
     };
-    if (['md', 'txt', 'inks'].includes(type) && changed) {
+    if (['md', 'txt', 'inks', 'word'].includes(type) && changed) {
       const m = textMeta(abs, type);
       item.title = m.title;
       if (m.author) item.author = m.author;

@@ -84,7 +84,12 @@ function makeTurndown(docPath) {
       const src = srcFor(node.getAttribute('src') || '');
       const alt = (node.getAttribute('alt') || '').replace(/[[\]]/g, '');
       const width = node.getAttribute('width') || node.style?.width?.replace('px', '');
-      if (width) return `<img src="${src}" alt="${alt}" width="${parseInt(width, 10)}">`;
+      const layout = node.getAttribute('data-layout');
+      if (width || layout) {
+        let extra = layout ? ` data-layout="${layout}"` : '';
+        if (layout === 'free') extra += ` data-x="${node.getAttribute('data-x') || 0}" data-y="${node.getAttribute('data-y') || 0}"`;
+        return `<img src="${src}" alt="${alt}"${width ? ` width="${parseInt(width, 10)}"` : ''}${extra}>`;
+      }
       const title = node.getAttribute('title');
       return `![${alt}](${src}${title ? ` "${title}"` : ''})`;
     },

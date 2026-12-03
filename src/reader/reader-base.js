@@ -13,8 +13,8 @@ export const HL_COLORS = [
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /**
- * Shared reader chrome (inspired by the brutalist reading mock-up):
- * yellow top bar, page stage, tool column, orange progress bar and side panel.
+ * Shared reader chrome: soft yellow top bar, rounded page stage, tool column,
+ * coral player-like bottom bar and a side panel (contents, notes, bookmarks, search).
  */
 export class ReaderBase {
   constructor(root, { path, item, onTitle }) {
@@ -25,7 +25,7 @@ export class ReaderBase {
     this.ann = { highlights: [], bookmarks: [] };
     this.sideTab = 'toc';
     this.sideOpen = false;
-    this.tool = 'select';
+    this.tool = 'hand';
     this.hlColor = HL_COLORS[0].c;
     this.saveAnn = debounce(() => window.shelf.ann.set(this.path, this.ann), 400);
     this.saveProgress = debounce((patch) => this.item && window.shelf.library.update(this.item.id, patch), 800);
@@ -74,26 +74,25 @@ export class ReaderBase {
       h('button.r-btn', { title: 'Painel lateral', onclick: () => this.toggleSide() }, icon('PanelLeft')),
       h('div.r-search', { onclick: () => this.openSide('search') }, icon('Search'), h('span', {}, 'Buscar no texto, sumário ou notas')),
       h('div.r-spacer'),
-      this.modeSeg,
-      h('div.r-zoom', {}, h('button.r-btn', { title: 'Diminuir (Ctrl -)', onclick: () => this.zoom(-1) }, icon('Minus')), this.zoomLabel, h('button.r-btn', { title: 'Aumentar (Ctrl +)', onclick: () => this.zoom(1) }, icon('Plus'))),
-      this.themeSeg,
+      h('div.r-card', {}, this.modeSeg, h('i.r-card-sep'), h('div.r-zoom', {}, h('button.r-btn.sm', { title: 'Diminuir (Ctrl -)', onclick: () => this.zoom(-1) }, icon('Minus')), this.zoomLabel, h('button.r-btn.sm', { title: 'Aumentar (Ctrl +)', onclick: () => this.zoom(1) }, icon('Plus'))), h('i.r-card-sep'), this.themeSeg),
       this.bmBtn,
-      h('button.r-btn', { title: 'Tela cheia (F11)', onclick: () => this.fullscreen() }, icon('Maximize')),
     );
 
     this.sideTabs = h('div.r-side-tabs');
     this.sideBody = h('div.r-side-body');
     this.side = h('aside.r-side', {}, this.sideTabs, this.sideBody);
     this.stage = h('div.r-stage', { tabindex: 0 });
+    const tool = (id, ico, title) => h('button.r-tool', { title, dataset: { tool: id }, onclick: () => this.setTool(id) }, icon(ico));
     this.toolsCol = h(
       'div.r-tools',
       {},
-      (this.toolSelect = h('button.r-tool.on', { title: 'Selecionar texto', onclick: () => this.setTool('select') }, icon('MousePointer2'))),
-      (this.toolHl = h('button.r-tool', { title: 'Grifar ao selecionar', onclick: () => this.setTool('highlight') }, icon('Highlighter'))),
+      tool('hand', 'Hand', 'Navegar: arraste ou role o mouse para virar a página'),
+      tool('select', 'TextCursor', 'Selecionar texto (para copiar, grifar ou comentar)'),
+      tool('highlight', 'Highlighter', 'Grifar ao selecionar'),
       (this.toolColor = h('button.r-tool.color', { title: 'Cor do grifo', onclick: (e) => this.pickColor(e.currentTarget) }, h('i', { style: { background: this.hlColor } }))),
       this.extraTools?.() || null,
     );
-    const body = h('div.r-body', {}, this.side, h('div.r-stage-wrap', {}, this.stage, this.toolsCol));
+    const body = h('div.r-body', {}, this.side, h('div.r-stage-wrap', {}, this.stage), this.toolsCol);
 
     const it = this.item;
     const cover = it?.customCover || it?.cover;
@@ -102,24 +101,119 @@ export class ReaderBase {
     this.slider.addEventListener('change', () => this.onSlider(this.slider.value / 1000, true));
     this.pageLabel = h('span.r-page');
     this.pctLabel = h('span.r-pct');
+    this.pageBig = h('button.r-big', { title: 'Ir para a página…', onclick: () => this.askPage() }, h('b', {}, '1'));
+    const sideBtn = (tab, ico, title) => h('button.r-btn', { title, onclick: () => (this.sideOpen && this.sideTab === tab ? this.toggleSide(false) : this.openSide(tab)) }, icon(ico));
     const bottom = h(
       'div.r-bottom',
       {},
-      h('div.r-cover', {}, cover ? h('img', { src: fileUrl(cover) }) : h('span', {}, TYPE_LABEL[it?.type] || '')),
-      h('div.r-info', {}, h('b', {}, this.title), h('small', {}, it?.author ? 'Por: ' : '', it?.author ? h('u', {}, it.author) : '', it?.author ? ' | ' : '', TYPE_LABEL[it?.type] || '')),
-      h('button.r-play', { title: 'Página anterior (←)', onclick: () => this.prev() }, icon('ChevronLeft')),
-      h('div.r-track', {}, this.slider, this.pageLabel),
-      h('button.r-play', { title: 'Próxima página (→)', onclick: () => this.next() }, icon('ChevronRight')),
-      this.pctLabel,
+      h(
+        'div.r-left',
+        {},
+        h('div.r-cover', {}, cover ? h('img', { src: fileUrl(cover) }) : h('span', {}, TYPE_LABEL[it?.type] || '')),
+        h('div.r-info', {}, h('b', {}, this.title), h('small', {}, it?.author ? 'Por ' + it.author : TYPE_LABEL[it?.type] || '', it?.author ? h('span.r-dim', {}, '  |  ' + (TYPE_LABEL[it?.type] || '')) : '')),
+      ),
+      h(
+        'div.r-center',
+        {},
+        h(
+          'div.r-controls',
+          {},
+          h('button.r-play', { title: 'Início', onclick: () => this.goToFraction(0) }, icon('ChevronsLeft')),
+          h('button.r-play', { title: 'Página anterior (←)', onclick: () => this.prev() }, icon('ChevronLeft')),
+          this.pageBig,
+          h('button.r-play', { title: 'Próxima página (→)', onclick: () => this.next() }, icon('ChevronRight')),
+          h('button.r-play', { title: 'Fim', onclick: () => this.goToFraction(1) }, icon('ChevronsRight')),
+        ),
+        h('div.r-track', {}, this.slider),
+      ),
+      h('div.r-right', {}, h('div.r-meta', {}, this.pageLabel, this.pctLabel), sideBtn('toc', 'ListTree', 'Sumário'), sideBtn('notes', 'NotebookPen', 'Notas e grifos'), sideBtn('marks', 'Bookmark', 'Marcadores'), h('button.r-btn', { title: 'Tela cheia (F11)', onclick: () => this.fullscreen() }, icon('Maximize2'))),
     );
     r.append(top, body, bottom);
+    this.setTool(state.settings.readerTool === 'select' ? 'select' : 'hand');
     this.onActivate();
     this.renderSideTabs();
+    this.setupGestures();
     this.stage.addEventListener('keydown', (e) => this.onKey(e));
     r.addEventListener('keydown', (e) => {
       if (e.target === this.stage || e.target.closest?.('input, textarea')) return;
       this.onKey(e);
     });
+  }
+
+  async askPage() {
+    const total = this.totalPages?.();
+    const v = await prompt('Ir para a página', { label: total ? `Página de 1 a ${total}` : 'Número da página', value: '', placeholder: 'Ex.: 12', ok: 'Ir', icon: 'BookOpen' });
+    const n = parseInt(v, 10);
+    if (n) this.goToPage?.(n);
+  }
+
+  /** Mouse wheel and drag turn pages (hand tool); Ctrl + wheel zooms. */
+  setupGestures() {
+    let acc = 0;
+    let lastTurn = 0;
+    let accReset;
+    this.stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) {
+          e.preventDefault();
+          if (performance.now() - lastTurn > 120) {
+            lastTurn = performance.now();
+            this.zoom(e.deltaY < 0 ? 1 : -1);
+          }
+          return;
+        }
+        if (this.mode === 'scroll') return;
+        e.preventDefault();
+        this.wheelTurn(e.deltaY || e.deltaX);
+      },
+      { passive: false },
+    );
+    this.wheelTurn = (delta) => {
+      clearTimeout(accReset);
+      accReset = setTimeout(() => (acc = 0), 220);
+      acc += delta;
+      if (Math.abs(acc) < 50 || performance.now() - lastTurn < 420) return;
+      lastTurn = performance.now();
+      const dir = acc > 0 ? 1 : -1;
+      acc = 0;
+      dir > 0 ? this.next() : this.prev();
+    };
+
+    let drag = null;
+    this.stage.addEventListener('dragstart', (e) => this.tool === 'hand' && e.preventDefault());
+    this.stage.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.tool !== 'hand' || this.mode === 'flip') return;
+      if (e.target.closest('button, input, .hl-note, a')) return;
+      drag = { x: e.clientX, y: e.clientY, top: this.stage.scrollTop, moved: false, id: e.pointerId };
+    });
+    this.stage.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 6) {
+        drag.moved = true;
+        this.stage.setPointerCapture(e.pointerId);
+        this.root.classList.add('dragging');
+      }
+      if (!drag.moved) return;
+      if (this.mode === 'scroll') this.stage.scrollTop = drag.top - dy;
+      else this.dragFeedback?.(dx);
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const moved = drag.moved;
+      drag = null;
+      this.root.classList.remove('dragging');
+      this.dragFeedback?.(0);
+      if (!moved || this.mode === 'scroll') return;
+      this.suppressClick = performance.now() + 300;
+      if (dx < -50) this.next();
+      else if (dx > 50) this.prev();
+    };
+    this.stage.addEventListener('pointerup', end);
+    this.stage.addEventListener('pointercancel', end);
   }
 
   onKey(e) {
@@ -148,33 +242,41 @@ export class ReaderBase {
       this.openSide('search');
     } else if (k.toLowerCase() === 'b' && !e.ctrlKey) {
       this.toggleBookmark();
+    } else if (k.toLowerCase() === 'h' && !e.ctrlKey) {
+      this.setTool('hand');
+    } else if (k.toLowerCase() === 't' && !e.ctrlKey) {
+      this.setTool('select');
     }
   }
 
   setTool(t) {
     this.tool = t;
-    this.toolSelect.classList.toggle('on', t === 'select');
-    this.toolHl.classList.toggle('on', t === 'highlight');
+    this.toolsCol.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
+    this.root.classList.toggle('tool-text', t !== 'hand');
+    this.root.classList.toggle('tool-hand', t === 'hand');
+    if (t === 'hand') window.getSelection()?.removeAllRanges();
+    this.onToolChange?.(t);
   }
 
   pickColor(anchor) {
-    showMenu(
-      anchor,
-      HL_COLORS.map((c) => ({
-        label: c.name,
-        labelStyle: { display: 'flex', alignItems: 'center', gap: '10px' },
-        icon: 'Circle',
-        onClick: () => {
-          this.hlColor = c.c;
-          this.toolColor.firstChild.style.background = c.c;
-        },
-      })),
-      { align: 'end' },
+    const box = h(
+      'div.hl-pop',
+      {},
+      HL_COLORS.map((c) =>
+        h('button.hl-sw', {
+          style: { background: c.c },
+          class: this.hlColor === c.c ? 'on' : '',
+          title: c.name,
+          onclick: () => {
+            closeMenu();
+            this.hlColor = c.c;
+            this.toolColor.firstChild.style.background = c.c;
+            if (this.tool === 'hand') this.setTool('highlight');
+          },
+        }),
+      ),
     );
-    document.querySelectorAll('.menu .menu-item svg').forEach((s, i) => {
-      s.style.fill = HL_COLORS[i].c;
-      s.style.color = HL_COLORS[i].c;
-    });
+    popover(anchor, box, { className: 'hl-menu', align: 'end' });
   }
 
   setTheme(id) {
@@ -192,9 +294,8 @@ export class ReaderBase {
     this.applyMode();
   }
 
-  async fullscreen() {
-    const on = await window.shelf.win.fullscreen();
-    document.body.classList.toggle('fullscreen', on);
+  fullscreen() {
+    window.shelf.win.fullscreen();
   }
 
   toggleSide(force) {
@@ -402,6 +503,7 @@ export class ReaderBase {
     const loc = this.currentBookmarkLoc();
     const on = !!(loc && this.ann.bookmarks.find((b) => this.sameBookmark(b, loc)));
     this.bmBtn.classList.toggle('on', on);
+    this.root.classList.toggle('bookmarked', on);
   }
 
   /** Floating toolbar shown after a selection, or when clicking an existing highlight. */
@@ -443,10 +545,12 @@ export class ReaderBase {
     toast('Notas exportadas');
   }
 
-  updateProgress(fraction, label, pctText) {
+  updateProgress(fraction, label, pctText, big) {
     this.slider.value = Math.round(fraction * 1000);
+    this.slider.style.setProperty('--p', fraction * 100 + '%');
     this.pageLabel.textContent = label;
     this.pctLabel.textContent = pctText ?? Math.round(fraction * 100) + '%';
+    this.pageBig.firstChild.textContent = big ?? String(label).split(/[\s/–]/)[0];
     this.updateBookmarkBtn();
   }
 

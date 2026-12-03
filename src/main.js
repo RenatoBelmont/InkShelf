@@ -12,10 +12,10 @@ import { Hub } from './hub/hub.js';
 import { TYPE_COLOR } from './hub/books.js';
 import { loadGoogleInstalled } from './editor/fonts.js';
 
-const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks'];
+const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc'];
 const kindOf = (p) => {
   const e = pathUtil.ext(p);
-  return e === '.pdf' ? 'pdf' : e === '.epub' ? 'epub' : e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : 'md';
+  return e === '.pdf' ? 'pdf' : e === '.epub' ? 'epub' : e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : e === '.docx' || e === '.doc' ? 'word' : 'md';
 };
 
 const tabs = [];
@@ -46,20 +46,32 @@ function buildShell() {
   els.rail = h(
     'nav.rail',
     {},
-    h('div.avatar', { title: 'InkShelf' }, h('img', { src: './logo.svg', alt: '' })),
-    railBtn('all', 'Biblioteca', h('span.grid4', { html: '<i style="background:#e8505b"></i><i style="background:#5fa36a"></i><i style="background:#5b8bd9"></i><i style="background:#f3b23b"></i>' }), () => showHubFilter('all')),
+    h('button.avatar', { title: 'Minha biblioteca', onclick: () => showHubFilter('all') }, h('img', { src: './logo.svg', alt: '' })),
+    railBtn('new', 'Novo documento', icon('FilePlus'), () => actions.newDocument()),
     railBtn('fav', 'Favoritos', icon('Star'), () => showHubFilter('fav')),
     railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),
-    railBtn('new', 'Novo documento', icon('PenLine'), () => actions.newDocument()),
+    railBtn('docs', 'Meus documentos', icon('PenLine'), () => showHubFilter('docs')),
     railBtn('open', 'Abrir arquivo', icon('Bookmark'), () => actions.openDialog()),
     h('div.rail-spacer'),
     railBtn('settings', 'Configurações', icon('Settings'), () => actions.openSettings()),
-    h('button.theme-pill', { title: 'Alternar tema claro/escuro', onclick: () => actions.toggleTheme() }, h('span.knob', {}, icon('Sun')), h('span', {}, 'tema')),
+    themeToggle(),
   );
   const shell = h('div.shell', {}, els.rail, els.views);
   els.drop = h('div.drop-overlay', {}, h('div', {}, icon('BookPlus'), 'Solte para adicionar à estante'));
   app.append(titlebar, shell);
   document.body.append(els.drop);
+}
+
+const CLOUD_SVG = '<svg viewBox="0 0 40 26"><path d="M10 24a8 8 0 0 1-1.2-15.9A10 10 0 0 1 27.4 6.3 7.5 7.5 0 0 1 31 24z" fill="#f9c7b4"/><path d="M12 22a6 6 0 0 1 .2-12 8 8 0 0 1 14.6-1.6A5.6 5.6 0 0 1 29.5 22z" fill="#fbd9cb"/></svg>';
+const SPARK = '<svg viewBox="0 0 10 10"><path d="M5 0q.6 4.4 5 5-4.4.6-5 5Q4.4 5.6 0 5q4.4-.6 5-5z" fill="currentColor"/></svg>';
+function themeToggle() {
+  return h(
+    'button.theme-toggle',
+    { title: 'Alternar tema claro/escuro', 'aria-label': 'Alternar tema claro/escuro', onclick: () => actions.toggleTheme() },
+    h('span.tt-half.tt-sun', {}, icon('Sun')),
+    h('span.tt-half.tt-moon', {}, icon('Moon'), h('i.tt-spark.s1', { html: SPARK }), h('i.tt-spark.s2', { html: SPARK }), h('i.tt-spark.s3', { html: SPARK })),
+    h('span.tt-knob', { html: CLOUD_SVG }),
+  );
 }
 
 function showHubFilter(f) {
@@ -208,8 +220,10 @@ actions.newDocument = async () => {
   tab.inst = new DocEditor(tab.view, {
     onTitle: (t, np) => {
       tab.title = t;
-      tab.path = np;
-      tab.kind = kindOf(np);
+      if (np) {
+        tab.path = np;
+        tab.kind = kindOf(np);
+      }
       renderTabEl(tab);
       saveSession();
     },
@@ -275,16 +289,33 @@ function setupDrop() {
 }
 
 // ---------------- shortcuts ----------------
+function setupFullscreenAndErrors() {
+  window.shelf.win.onFullscreen((on) => {
+    document.body.classList.toggle('fullscreen', on);
+    emit('fullscreen', on);
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+  });
+  let last = 0;
+  const report = (msg) => {
+    console.error(msg);
+    if (performance.now() - last < 4000) return;
+    last = performance.now();
+    toast('Algo deu errado: ' + String(msg).slice(0, 140), 'err');
+  };
+  window.addEventListener('error', (e) => e.message && !/ResizeObserver/.test(e.message) && report(e.message));
+  window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason));
+}
+
 function setupKeys() {
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (e.key === 'F11') {
       e.preventDefault();
-      window.shelf.win.fullscreen().then((on) => document.body.classList.toggle('fullscreen', on));
+      window.shelf.win.fullscreen();
       return;
     }
     if (e.key === 'Escape' && document.body.classList.contains('fullscreen')) {
-      window.shelf.win.fullscreen(false).then(() => document.body.classList.remove('fullscreen'));
+      window.shelf.win.fullscreen(false);
       return;
     }
     if (!(e.ctrlKey || e.metaKey)) {
@@ -361,6 +392,7 @@ async function boot() {
   window.shelf.app.onRequestClose(onRequestClose);
   setupDrop();
   setupKeys();
+  setupFullscreenAndErrors();
   loadGoogleInstalled();
 
   // restore last session

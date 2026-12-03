@@ -299,6 +299,10 @@ svg.lucide {
   border-right: 1px solid var(--line);
 }
 .rail .avatar {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.2s var(--spring);
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -335,6 +339,21 @@ svg.lucide {
   color: var(--text);
   box-shadow: var(--shadow);
 }
+.rail .avatar:hover {
+  transform: scale(1.06) rotate(-4deg);
+}
+.rail-btn[data-id='new'] {
+  background: #fde0d2;
+  color: #e8735b;
+  box-shadow: 0 4px 10px rgba(232, 115, 91, 0.22);
+}
+[data-theme='dark'] .rail-btn[data-id='new'] {
+  background: #5a3b38;
+  color: #ffb39e;
+}
+.rail-btn[data-id='new']:hover {
+  color: #d95b42;
+}
 .rail-btn .grid4 {
   display: grid;
   grid-template-columns: 8px 8px;
@@ -348,45 +367,96 @@ svg.lucide {
 .rail-spacer {
   flex: 1;
 }
-.theme-pill {
-  width: 50px;
-  height: 128px;
-  border-radius: 26px;
+.theme-toggle {
+  position: relative;
+  width: 46px;
+  height: 104px;
+  border-radius: 24px;
   border: 0;
-  background: var(--blue);
-  color: #fff;
+  padding: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 6px 0 14px;
-  gap: 12px;
-  font-family: var(--font-ui);
-  font-weight: 600;
-  font-size: 12.5px;
-  letter-spacing: 0.4px;
-  transition: background 0.3s;
+  box-shadow: inset 0 2px 5px rgba(60, 40, 20, 0.16), 0 1px 0 rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  flex-shrink: 0;
 }
-[data-theme='dark'] .theme-pill {
-  background: var(--purple);
-}
-.theme-pill .knob {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--yellow);
+.tt-half {
+  flex: 1;
   display: grid;
   place-items: center;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
+  position: relative;
+}
+.tt-sun {
+  background: linear-gradient(180deg, #ffe08a, #fbd36b);
+  color: #f2a51f;
+}
+.tt-moon {
+  background: linear-gradient(180deg, #8a76a0, #73608a);
+  color: #fff4d6;
+}
+.tt-half > .lucide {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.4;
+  transition: opacity 0.3s, transform 0.4s var(--spring);
+}
+.tt-sun > .lucide {
+  fill: #f6b73c;
+}
+.tt-moon > .lucide {
+  fill: #fff4d6;
+  stroke: #fff4d6;
+}
+.tt-spark {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  color: #fff4d6;
+  opacity: 0.9;
+}
+.tt-spark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tt-spark.s1 { top: 9px; right: 8px; }
+.tt-spark.s2 { bottom: 10px; left: 8px; width: 5px; height: 5px; }
+.tt-spark.s3 { bottom: 16px; right: 9px; width: 4px; height: 4px; }
+.tt-knob {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 38px;
+  height: 46px;
+  border-radius: 20px;
+  background: #fff8ec;
+  box-shadow: 0 3px 8px rgba(70, 40, 20, 0.22), inset 0 -2px 0 rgba(220, 195, 165, 0.45);
+  display: grid;
+  place-items: center;
   transition: transform 0.5s var(--spring);
 }
-[data-theme='dark'] .theme-pill .knob {
-  color: var(--purple);
-  transform: rotate(-200deg);
+.tt-knob svg {
+  width: 26px;
 }
-.theme-pill span {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
+/* light theme: knob covers the moon half, sun visible */
+[data-theme='light'] .tt-knob {
+  transform: translateY(50px);
+}
+[data-theme='light'] .tt-moon > .lucide,
+[data-theme='light'] .tt-spark {
+  opacity: 0;
+}
+[data-theme='dark'] .tt-sun > .lucide {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.6);
+}
+.theme-toggle:hover .tt-knob {
+  box-shadow: 0 4px 12px rgba(70, 40, 20, 0.3), inset 0 -2px 0 rgba(220, 195, 165, 0.45);
+}
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 3px;
 }
 
 .views {
@@ -837,4 +907,20 @@ svg.lucide {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Text can only be selected where the user writes (and in the reader's text tools). */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input,
+textarea,
+[contenteditable='true'],
+.ProseMirror,
+.ProseMirror *,
+.cm-editor,
+.cm-editor * {
+  user-select: text;
+  -webkit-user-select: text;
 }

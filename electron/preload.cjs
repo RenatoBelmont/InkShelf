@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('shelf', {
   platform: process.platform,
   settings: { get: invoke('settings:get'), set: invoke('settings:set') },
   theme: { systemDark: invoke('theme:systemDark'), onSystemChange: on('theme:system-changed') },
-  win: { overlay: invoke('win:overlay'), fullscreen: invoke('win:fullscreen') },
+  win: { overlay: invoke('win:overlay'), fullscreen: invoke('win:fullscreen'), onFullscreen: on('win:fullscreen-changed') },
   library: {
     list: invoke('library:list'),
     addFolder: invoke('library:addFolder'),
@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('shelf', {
   file: {
     read: invoke('file:read'),
     readText: invoke('file:readText'),
+    readWord: invoke('file:readWord'),
+    rename: invoke('file:rename'),
     readInks: invoke('file:readInks'),
     writeText: invoke('file:writeText'),
     writeInks: invoke('file:writeInks'),

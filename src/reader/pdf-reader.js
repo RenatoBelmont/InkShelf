@@ -6,6 +6,8 @@ import { ReaderBase } from './reader-base.js';
 
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const DPR = () => Math.min(window.devicePixelRatio || 1, 2.5);
+// padding of the paper cards around each page in the spread (keep in sync with reader.css)
+const PAD = { x: 14, top: 14, bottom: 36, gap: 6 };
 
 /** One rendered PDF page: canvas + selectable text layer + highlight layer. */
 class PageView {
@@ -147,6 +149,17 @@ export class PdfReader extends ReaderBase {
     if (this.item) window.shelf.library.update(this.item.id, { lastOpened: Date.now(), pages: this.n });
   }
 
+  totalPages() {
+    return this.n;
+  }
+  dragFeedback(dx) {
+    if (!this.spreadEl) return;
+    this.spreadEl.style.transform = dx ? `translateX(${Math.max(-60, Math.min(60, dx * 0.18))}px)` : '';
+  }
+  onToolChange() {
+    if (this.flip) this.root.classList.toggle('flip-mode', true);
+  }
+
   pageSize(n) {
     return this.sizes.get(n) || this.base;
   }
@@ -275,8 +288,8 @@ export class PdfReader extends ReaderBase {
     return [left, left + 1 <= this.n ? left + 1 : 0];
   }
   spreadScale() {
-    const W = this.stage.clientWidth - 100;
-    const H = this.stage.clientHeight - 84;
+    const W = this.stage.clientWidth - 56 - 4 * PAD.x - PAD.gap;
+    const H = this.stage.clientHeight - 44 - PAD.top - PAD.bottom;
     const fit = Math.min(W / 2 / this.base.w, H / this.base.hgt);
     return Math.max(0.2, fit * ZOOMS[this.zoomIdx]);
   }
@@ -311,7 +324,7 @@ export class PdfReader extends ReaderBase {
 
     const left = this.slot(l, scale, 'left');
     const right = this.slot(rr, scale, 'right');
-    this.spreadEl.replaceChildren(left, right);
+    this.spreadEl.replaceChildren(left, right, h('i.ribbon'));
     this.spreadEl.classList.toggle('cover', l === 0);
     this.setCurrent(l || rr);
     const keep = new Set([l, rr]);
@@ -329,8 +342,8 @@ export class PdfReader extends ReaderBase {
       const backFace = back ? this.view(back).snapshot() : h('div.blank-fill');
       const leaf = h('div.leaf', { class: dir > 0 ? 'fwd' : 'bwd' }, h('div.face.front', {}, snapFront, h('i.shade')), h('div.face.back', {}, backFace, h('i.shade')));
       const target = dir > 0 ? right : left;
-      leaf.style.width = target.style.width;
-      leaf.style.height = target.style.height;
+      leaf.style.width = target.offsetWidth + 'px';
+      leaf.style.height = target.offsetHeight + 'px';
       this.spreadEl.append(leaf);
       requestAnimationFrame(() => requestAnimationFrame(() => leaf.classList.add('go')));
       const done = () => {
@@ -357,8 +370,8 @@ export class PdfReader extends ReaderBase {
 
   // ----- Realistic 3D book (StPageFlip) -----
   setupFlip() {
-    const W = this.stage.clientWidth - 170;
-    const H = this.stage.clientHeight - 70;
+    const W = this.stage.clientWidth - 90;
+    const H = this.stage.clientHeight - 60;
     const ratio = this.base.w / this.base.hgt;
     let ph = H;
     let pw = ph * ratio;
@@ -422,7 +435,7 @@ export class PdfReader extends ReaderBase {
       const [l, r] = this.spreadOf(p);
       label = l && r ? `${l}–${r} / ${this.n}` : `${l || r} / ${this.n}`;
     }
-    this.updateProgress(frac, label);
+    this.updateProgress(frac, label, undefined, String(p));
     const readTo = this.mode === 'spread' ? Math.max(...this.spreadOf(p)) : p;
     this.saveProgress({ progress: Math.min(1, readTo / this.n), position: p, lastOpened: Date.now() });
     this.ann.position = p;
@@ -471,7 +484,7 @@ export class PdfReader extends ReaderBase {
 
   // ---------- selection & highlights ----------
   onMouseUp() {
-    if (this.mode === 'flip') return;
+    if (this.mode === 'flip' || this.tool === 'hand') return;
     setTimeout(() => {
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.rangeCount) return;
@@ -519,6 +532,7 @@ export class PdfReader extends ReaderBase {
     return [...byPage.entries()].map(([page, rects]) => ({ page, rects: mergeRects(rects) }));
   }
   onClick(e) {
+    if (performance.now() < (this.suppressClick || 0)) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
     const pg = e.target.closest('.pdf-page');

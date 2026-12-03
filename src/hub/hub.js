@@ -1,4 +1,4 @@
-import { h, icon, ic, esc, showMenu, confirm, prompt, toast, fmtSize, fmtDate, pathUtil, debounce } from '../ui/ui.js';
+import { h, icon, ic, esc, showMenu, confirm, prompt, toast, modal, fmtSize, fmtDate, pathUtil, debounce } from '../ui/ui.js';
 import { state, on, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
@@ -13,6 +13,7 @@ const CHIPS = [
   { id: 'epub', label: 'EPUB', color: '#8a7cc4', glyph: GLYPHS.epub },
   { id: 'md', label: 'Markdown', color: '#3d5a80', glyph: GLYPHS.md },
   { id: 'txt', label: 'Textos', color: '#5fa36a', glyph: GLYPHS.txt },
+  { id: 'word', label: 'Word', color: '#2f6fc4', glyph: GLYPHS.word },
   { id: 'inks', label: 'InkShelf', color: '#f2763a', glyph: GLYPHS.inks },
 ];
 
@@ -85,10 +86,12 @@ export class Hub {
     if (f === 'fav') items = items.filter((i) => i.favorite);
     else if (f === 'reading') items = items.filter((i) => i.progress > 0.005 && i.progress < 0.995);
     else if (f === 'recent') items = items.filter((i) => i.lastOpened).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 40);
+    else if (f.startsWith('tag:')) items = items.filter((i) => (i.tags || []).includes(f.slice(4)));
+    else if (f === 'docs') items = items.filter((i) => ['md', 'txt', 'inks', 'word'].includes(i.type));
     else if (f !== 'all') items = items.filter((i) => i.type === f);
     if (this.query) {
       const q = this.query;
-      items = items.filter((i) => `${i.title || ''} ${i.name} ${i.author || ''} ${i.excerpt || ''}`.toLowerCase().includes(q));
+      items = items.filter((i) => `${i.title || ''} ${i.name} ${i.author || ''} ${i.excerpt || ''} ${(i.tags || []).join(' ')}`.toLowerCase().includes(q));
     }
     if (f !== 'recent') {
       const s = state.settings.sort || 'recent';
@@ -202,7 +205,7 @@ export class Hub {
         'div.action-cards',
         {},
         card('Novo documento', 'Escreva em Markdown, texto ou formato InkShelf com cores e fontes.', ILLO.doc, () => actions.newDocument()),
-        card('Importar arquivos', 'PDF, EPUB, MD e TXT direto para a estante.', ILLO.import, () => this.importFiles()),
+        card('Importar arquivos', 'PDF, EPUB, Word, MD e TXT direto para a estante.', ILLO.import, () => this.importFiles()),
         card('Acompanhar pasta', 'Tudo que estiver na pasta aparece aqui sozinho.', ILLO.folder, () => this.addFolder()),
       ),
     );
@@ -211,7 +214,7 @@ export class Hub {
   renderShelf() {
     const items = this.filtered();
     const view = state.settings.view || 'shelf';
-    const chipLabel = CHIPS.find((c) => c.id === this.filter)?.label;
+    const chipLabel = this.filter === 'docs' ? 'Meus documentos' : this.filter.startsWith('tag:') ? `Etiqueta “${this.filter.slice(4)}”` : CHIPS.find((c) => c.id === this.filter)?.label;
     const title = this.query ? `Resultados para “${this.search.value.trim()}”` : this.filter === 'all' ? 'Toda a estante' : chipLabel;
     const sort = h(
       'select.select',
@@ -343,53 +346,55 @@ export class Hub {
     toast('Removido da estante');
   }
 
+  sideRows(it) {
+    const rows = [
+      ['info', 'Info', '#8a7cc4', 'Ver informações do arquivo', () => this.showInfo(it)],
+      ['tags', 'Tag', '#f2763a', 'Adicionar tags e organização', () => this.editTags(it)],
+      ['notes', 'NotebookPen', '#5fa36a', 'Acessar anotações e destaques', () => this.showAnnotations(it)],
+    ];
+    return h(
+      'div.side-rows',
+      {},
+      rows.map(([id, ico, c, label, fn]) =>
+        h(
+          'button.side-row',
+          { class: it ? '' : 'idle', dataset: { row: id }, style: { '--c': c }, onclick: () => (it ? fn() : toast('Selecione um item na estante primeiro', 'info')) },
+          h('span.sr-ico', {}, icon(ico)),
+          h('span.sr-label', {}, label),
+          icon('ChevronRight', 'sr-chev'),
+        ),
+      ),
+    );
+  }
+
   async renderSide() {
     const it = state.items.find((i) => i.id === this.selected && !i.hidden);
-    const head = h('div.side-head', {}, h('h2', {}, it ? 'Detalhes' : 'Sua estante'), h('button.icon-btn.raised.dots', { title: 'Configurações', onclick: () => actions.openSettings() }, h('span.dots4', { html: '<i></i><i></i><i></i><i></i>' })));
+    const head = h(
+      'div.side-head',
+      {},
+      h('h2', {}, 'Sua estante'),
+      it
+        ? h('button.icon-btn.raised', { title: 'Fechar detalhes', onclick: () => this.select(null) }, icon('X'))
+        : h('button.icon-btn.raised.dots', { title: 'Configurações', onclick: () => actions.openSettings() }, h('span.dots4', { html: '<i></i><i></i><i></i><i></i>' })),
+    );
     if (!it) {
-      const folders = state.folders;
-      const recentNotes = h('div.bubbles');
       this.side.replaceChildren(
         head,
         h(
-          'div.side-body',
+          'div.side-body.side-empty',
           {},
-          h(
-            'button.side-card',
-            { onclick: () => this.addFolder() },
-            h('span', {}, h('b', {}, 'Pastas acompanhadas'), h('small', {}, folders.length ? `${folders.length} ${folders.length === 1 ? 'pasta' : 'pastas'} sincronizando` : 'Nenhuma pasta ainda')),
-            h('span.round', {}, icon('Plus')),
-          ),
-          h(
-            'div.folders',
-            {},
-            folders.map((f) =>
-              h(
-                'div.folder-row',
-                {},
-                icon('Folder'),
-                h('span', { title: f }, pathUtil.basename(f) || f),
-                h('button.icon-btn.sm', { title: 'Parar de acompanhar', onclick: () => window.shelf.library.removeFolder(f) }, icon('X')),
-              ),
-            ),
-          ),
-          recentNotes,
+          h('div.se-illo', { html: ILLO.shelf }),
+          h('h3', {}, 'Nenhum item selecionado'),
+          h('p', {}, 'Selecione um livro, nota ou documento na estante para ver os detalhes aqui.'),
+          this.sideRows(null),
         ),
       );
-      const tips = [
-        ['me', 'Como eu leio um PDF como livro?'],
-        ['you', 'É só dar dois cliques na capa. No leitor você escolhe entre página dupla, livro 3D e rolagem.'],
-        ['me', 'E as minhas anotações?'],
-        ['you', 'Selecione um trecho e escolha uma cor para grifar. As notas aparecem aqui quando você seleciona o livro.'],
-        ['me', 'Atalhos?'],
-        ['you', 'Ctrl+N novo documento · Ctrl+O abrir · Ctrl+S salvar · Ctrl+F buscar · Ctrl+W fechar aba.'],
-      ];
-      recentNotes.append(...tips.map(([who, t], i) => h('div.bubble', { class: who, style: { animationDelay: i * 70 + 'ms' } }, t)));
       return;
     }
     const prog = Math.round((it.progress || 0) * 100);
     const notes = h('div.bubbles');
     const big = bookEl(it, { size: 'lg', onClick: () => actions.openItem(it) });
+    const tags = it.tags || [];
     this.side.replaceChildren(
       head,
       h(
@@ -402,7 +407,8 @@ export class Hub {
           h('h3', {}, displayTitle(it)),
           h('div.d-author', {}, it.author || it.name + it.ext),
           h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
-          it.type !== 'md' && it.type !== 'txt' && it.type !== 'inks'
+          tags.length ? h('div.d-tags', {}, tags.map((t) => h('button.tag-chip', { title: 'Ver itens com esta etiqueta', onclick: () => this.filterTag(t) }, '#' + t))) : null,
+          it.type === 'pdf' || it.type === 'epub'
             ? h('div.d-prog', {}, h('div.bar', {}, h('i', { style: { width: prog + '%' } })), h('span', {}, prog ? `${prog}% lido` : 'Ainda não aberto'))
             : null,
           it.excerpt ? h('p.d-excerpt', {}, it.excerpt.slice(0, 180) + (it.excerpt.length > 180 ? '…' : '')) : null,
@@ -413,26 +419,17 @@ export class Hub {
             h('button.icon-btn.raised.fav', { class: it.favorite ? 'on' : '', title: 'Favorito', onclick: () => this.toggleFav(it) }, icon('Heart')),
             h('button.icon-btn.raised', { title: 'Mais opções', onclick: (e) => this.contextMenu(it, e) }, icon('Ellipsis')),
           ),
-          h(
-            'dl.d-meta',
-            {},
-            h('dt', {}, 'Modificado'),
-            h('dd', {}, fmtDate(it.mtime)),
-            h('dt', {}, 'Aberto'),
-            h('dd', {}, it.lastOpened ? fmtDate(it.lastOpened) : 'nunca'),
-            h('dt', {}, 'Local'),
-            h('dd', { title: it.path }, pathUtil.dirname(it.path)),
-          ),
         ),
+        this.sideRows(it),
         notes,
       ),
     );
     if (it.type === 'pdf' || it.type === 'epub') {
       const ann = await window.shelf.ann.get(it.path);
-      const hls = (ann.highlights || []).slice(-4).reverse();
+      const hls = (ann.highlights || []).slice(-3).reverse();
       if (this.selected !== it.id) return;
       if (hls.length) {
-        notes.append(h('div.bubbles-title', {}, icon('Highlighter'), `${ann.highlights.length} ${ann.highlights.length === 1 ? 'grifo' : 'grifos'} · ${(ann.bookmarks || []).length} marcadores`));
+        notes.append(h('div.bubbles-title', {}, icon('Highlighter'), 'Destaques recentes'));
         hls.forEach((hl, i) => {
           notes.append(h('div.bubble.you', { style: { animationDelay: i * 70 + 'ms', '--hl': hl.color } }, h('i.hl-dot'), `“${(hl.text || '').slice(0, 160)}”`));
           if (hl.note) notes.append(h('div.bubble.me', { style: { animationDelay: i * 70 + 40 + 'ms' } }, hl.note));
@@ -440,9 +437,132 @@ export class Hub {
       }
     }
   }
+
+  filterTag(t) {
+    this.filter = 'tag:' + t;
+    this.render();
+  }
+
+  showInfo(it) {
+    const row = (k, v, title) => [h('dt', {}, k), h('dd', { title: title || '' }, v)];
+    const prog = Math.round((it.progress || 0) * 100);
+    const body = h(
+      'div.info-modal',
+      {},
+      h('div.im-head', {}, h('span.im-book', { html: miniBook(TYPE_COLOR[it.type], GLYPHS[it.type] || '') }), h('div', {}, h('b', {}, displayTitle(it)), h('small', {}, it.name + it.ext))),
+      h(
+        'dl.d-meta',
+        {},
+        row('Tipo', TYPE_LABEL[it.type].toUpperCase() === it.ext.slice(1).toUpperCase() ? TYPE_LABEL[it.type] : `${TYPE_LABEL[it.type]} (.${it.ext.slice(1)})`),
+        row('Tamanho', fmtSize(it.size)),
+        it.pages ? row('Páginas', String(it.pages)) : [],
+        it.author ? row('Autor', it.author) : [],
+        it.type === 'pdf' || it.type === 'epub' ? row('Progresso', prog ? `${prog}% lido` : 'Ainda não aberto') : [],
+        row('Modificado', fmtDate(it.mtime)),
+        row('Adicionado', it.addedAt ? fmtDate(it.addedAt) : '—'),
+        row('Último acesso', it.lastOpened ? fmtDate(it.lastOpened) : 'nunca'),
+        row('Origem', it.source === 'folder' ? 'Pasta acompanhada' : 'Adicionado manualmente'),
+        row('Local', h('span.im-path', {}, it.path), it.path),
+      ),
+    );
+    modal({
+      title: 'Informações do arquivo',
+      icon: 'Info',
+      body,
+      actions: [
+        { label: 'Copiar caminho', icon: 'Copy', value: 'copy' },
+        { label: 'Mostrar na pasta', icon: 'FolderSearch', value: 'show' },
+        { label: 'Fechar', primary: true, value: 'close' },
+      ],
+    }).then((v) => {
+      if (v === 'copy') navigator.clipboard.writeText(it.path).then(() => toast('Caminho copiado'));
+      if (v === 'show') window.shelf.file.showInFolder(it.path);
+    });
+  }
+
+  async editTags(it) {
+    let tags = [...(it.tags || [])];
+    const all = [...new Set(state.items.flatMap((i) => i.tags || []))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const chips = h('div.tag-edit');
+    const sugg = h('div.tag-sugg');
+    const input = h('input.tag-input', { dataset: { ownEnter: '1' }, placeholder: 'Nova etiqueta e Enter (ex.: faculdade, ficção)…', spellcheck: false, maxlength: 32 });
+    const draw = () => {
+      chips.replaceChildren(
+        ...(tags.length
+          ? tags.map((t) => h('span.tag-chip.edit', {}, '#' + t, h('button', { title: 'Remover', onclick: () => ((tags = tags.filter((x) => x !== t)), draw()) }, icon('X'))))
+          : [h('small.muted', {}, 'Nenhuma etiqueta ainda.')]),
+      );
+      const rest = all.filter((t) => !tags.includes(t));
+      sugg.replaceChildren(...(rest.length ? [h('small.muted', {}, 'Usadas na estante:'), ...rest.map((t) => h('button.tag-chip.ghost', { onclick: () => add(t) }, '+ ' + t))] : []));
+    };
+    const add = (raw) => {
+      const t = String(raw || '').trim().replace(/^#/, '').replace(/\s+/g, ' ').toLowerCase();
+      if (t && !tags.includes(t)) tags.push(t);
+      input.value = '';
+      draw();
+      input.focus();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (input.value.trim()) add(input.value);
+      }
+      if (e.key === 'Backspace' && !input.value && tags.length) {
+        tags.pop();
+        draw();
+      }
+    });
+    draw();
+    const v = await modal({
+      title: 'Tags e organização',
+      icon: 'Tag',
+      body: h('div.tags-modal', {}, h('p.muted', {}, `Etiquetas de “${displayTitle(it)}”. Elas aparecem nos detalhes e na busca da estante.`), chips, input, sugg),
+      actions: [
+        { label: 'Cancelar', value: null },
+        { label: 'Salvar', primary: true, value: 'save' },
+      ],
+    });
+    if (v !== 'save') return;
+    if (input.value.trim()) add(input.value);
+    await window.shelf.library.update(it.id, { tags });
+    toast(tags.length ? 'Etiquetas salvas' : 'Etiquetas removidas');
+  }
+
+  async showAnnotations(it) {
+    if (it.type !== 'pdf' && it.type !== 'epub') {
+      toast('Anotações e destaques ficam disponíveis em PDFs e EPUBs. Documentos você edita direto no editor.', 'info', 3600);
+      return;
+    }
+    const ann = await window.shelf.ann.get(it.path);
+    const hls = [...(ann.highlights || [])].sort((a, b) => (a.page || 0) - (b.page || 0) || a.created - b.created);
+    const bms = ann.bookmarks || [];
+    const where = (x) => (x.page ? `Página ${x.page}` : x.label || 'Trecho');
+    const body = h(
+      'div.ann-modal',
+      {},
+      !hls.length && !bms.length ? h('div.ann-empty', {}, icon('Highlighter'), h('p', {}, 'Nenhum destaque ou marcador ainda. No leitor, use o marca-texto (barra à direita) ou selecione um trecho para grifar.')) : null,
+      hls.length ? h('h4', {}, icon('Highlighter'), `Destaques (${hls.length})`) : null,
+      hls.map((hl) => h('div.ann-item', { style: { '--hl': hl.color } }, h('i.hl-dot'), h('div', {}, h('q', {}, (hl.text || '').slice(0, 400)), hl.note ? h('p.ann-note', {}, hl.note) : null, h('small', {}, where(hl))))),
+      bms.length ? h('h4', {}, icon('Bookmark'), `Marcadores (${bms.length})`) : null,
+      bms.map((b) => h('div.ann-item.bm', {}, icon('Bookmark'), h('div', {}, h('b', {}, b.label || where(b)), h('small', {}, fmtDate(b.created))))),
+    );
+    const v = await modal({
+      title: 'Anotações e destaques',
+      icon: 'NotebookPen',
+      wide: true,
+      body,
+      actions: [
+        { label: 'Fechar', value: null },
+        { label: 'Abrir no leitor', icon: 'BookOpen', primary: true, value: 'open' },
+      ],
+    });
+    if (v === 'open') actions.openItem(it);
+  }
 }
 
 const ILLO = {
+  shelf: `<svg viewBox="0 0 220 170"><ellipse cx="112" cy="150" rx="86" ry="10" fill="#efe2d3"/><path d="M150 40a16 16 0 0 1 30-6 12 12 0 0 1 14 18h-48a10 10 0 0 1 4-12z" fill="#fbd6c6"/><path d="M40 70q2 8 10 10-8 2-10 10-2-8-10-10 8-2 10-10z" fill="#f3b23b"/><path d="M188 76q1.4 5 6 6-4.6 1-6 6-1-5-6-6 5-1 6-6z" fill="#8a7cc4"/><path d="M70 30q1.2 4 5 5-3.8 1-5 5-1-4-5-5 4-1 5-5z" fill="#f29bb6"/><rect x="54" y="118" width="116" height="26" rx="7" fill="#7d6a9e"/><rect x="54" y="118" width="116" height="6" rx="3" fill="#9583b6"/><rect x="64" y="128" width="96" height="4" rx="2" fill="#efe6f8" opacity=".7"/><rect x="66" y="92" width="100" height="26" rx="7" fill="#e8605b"/><rect x="66" y="92" width="100" height="6" rx="3" fill="#f07f78"/><rect x="76" y="102" width="80" height="4" rx="2" fill="#ffe2dd" opacity=".75"/><rect x="60" y="66" width="104" height="26" rx="7" fill="#5fa36a"/><rect x="60" y="66" width="104" height="6" rx="3" fill="#7cbb85"/><rect x="70" y="76" width="84" height="4" rx="2" fill="#e3f3e5" opacity=".75"/><path d="M136 66v34l7-6 7 6V66z" fill="#f6c044"/><rect x="88" y="52" width="40" height="14" rx="5" fill="#fff8ec" stroke="#e7d8c6" stroke-width="2"/></svg>`,
   doc: `<svg viewBox="0 0 64 64"><rect x="14" y="8" width="34" height="44" rx="5" fill="#fff" stroke="#e4d8c9" stroke-width="2"/><rect x="20" y="17" width="20" height="3" rx="1.5" fill="#8a7cc4"/><rect x="20" y="24" width="16" height="3" rx="1.5" fill="#d7c8b6"/><rect x="20" y="31" width="20" height="3" rx="1.5" fill="#d7c8b6"/><path d="M46 30l8 8-14 14h-8v-8z" fill="#f2763a"/><path d="M46 30l8 8 3-3-8-8z" fill="#e8505b"/><circle cx="16" cy="54" r="6" fill="#f3b23b"/></svg>`,
   import: `<svg viewBox="0 0 64 64"><rect x="10" y="22" width="12" height="32" rx="3" fill="#3d5a80"/><rect x="24" y="16" width="12" height="38" rx="3" fill="#e8505b"/><rect x="38" y="26" width="12" height="28" rx="3" fill="#5fa36a"/><path d="M44 4v14m-6-6 6 6 6-6" stroke="#8a7cc4" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="6" y="54" width="50" height="4" rx="2" fill="#d7c8b6"/></svg>`,
   folder: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="54" rx="20" ry="4" fill="#d7c8b6"/><path d="M8 20a4 4 0 0 1 4-4h12l5 5h23a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z" fill="#8a7cc4"/><path d="M8 27a4 4 0 0 1 4-4h40a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z" fill="#a597d8"/><circle cx="46" cy="16" r="8" fill="#f3b23b"/><path d="M46 12v8m-4-4h8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`,

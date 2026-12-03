@@ -3,7 +3,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { TextStyleKit } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
-import Image from '@tiptap/extension-image';
+import { ImageBox } from './image-ext.js';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { Placeholder, CharacterCount } from '@tiptap/extensions';
@@ -38,7 +38,8 @@ const BLOCKS = [
   { id: 'quote', label: 'Citação', cmd: (c) => c.toggleBlockquote(), active: (e) => e.isActive('blockquote') },
   { id: 'code', label: 'Bloco de código', cmd: (c) => c.toggleCodeBlock(), active: (e) => e.isActive('codeBlock') },
 ];
-const FORMAT_LABEL = { md: 'Markdown', txt: 'Texto', inks: 'InkShelf', null: 'Novo' };
+const FORMAT_LABEL = { md: 'Markdown', txt: 'Texto', inks: 'InkShelf', docx: 'Word', doc: 'Word 97', null: 'Novo' };
+const VISUAL_ONLY = new Set(['inks', 'docx', 'doc']);
 const WIDTHS = { narrow: 640, normal: 780, wide: 980 };
 
 let untitledCounter = 1;
@@ -60,11 +61,29 @@ export class DocEditor {
 
   formatOf(p) {
     const e = pathUtil.ext(p);
-    return e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : 'md';
+    return e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : e === '.docx' ? 'docx' : e === '.doc' ? 'doc' : 'md';
   }
 
   get title() {
     return this.path ? pathUtil.stem(this.path) : this.untitled;
+  }
+
+  async readHtml() {
+    if (this.format === 'inks') {
+      const doc = await window.shelf.file.readInks(this.path);
+      this.docSettings = doc.settings || {};
+      this.meta = { title: doc.title, author: doc.author, created: doc.created };
+      return doc.html || '';
+    }
+    if (this.format === 'docx' || this.format === 'doc') {
+      const r = await window.shelf.file.readWord(this.path);
+      return r.html ?? txtToHtml(r.text || '');
+    }
+    const text = await window.shelf.file.readText(this.path);
+    if (this.format === 'txt') return txtToHtml(text);
+    const { front, body } = splitFrontMatter(text);
+    this.front = front;
+    return mdToHtml(body, this.path);
   }
 
   // ---------------- load ----------------
@@ -72,20 +91,7 @@ export class DocEditor {
     let html = '';
     if (this.path) {
       try {
-        if (this.format === 'inks') {
-          const doc = await window.shelf.file.readInks(this.path);
-          html = doc.html || '';
-          this.docSettings = doc.settings || {};
-          this.meta = { title: doc.title, author: doc.author, created: doc.created };
-        } else {
-          const text = await window.shelf.file.readText(this.path);
-          if (this.format === 'txt') html = txtToHtml(text);
-          else {
-            const { front, body } = splitFrontMatter(text);
-            this.front = front;
-            html = mdToHtml(body, this.path);
-          }
-        }
+        html = await this.readHtml();
       } catch (e) {
         this.root.append(h('div.empty', {}, icon('FileWarning'), h('p', {}, 'Não foi possível abrir o arquivo.'), h('small', {}, String(e?.message || e))));
         return;
@@ -126,10 +132,7 @@ export class DocEditor {
         TextStyleKit,
         Highlight.configure({ multicolor: true }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
-        Image.configure({
-          allowBase64: true,
-          resize: { enabled: true, directions: ['bottom-right', 'bottom-left', 'top-right', 'top-left'], minWidth: 60, minHeight: 40, alwaysPreserveAspectRatio: true },
-        }),
+        ImageBox.configure({ allowBase64: true }),
         TableKit.configure({ table: { resizable: true } }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -229,7 +232,14 @@ export class DocEditor {
     const e = () => this.editor;
     const c = () => this.editor.chain().focus();
 
-    this.fileBtn = h('button.tb-file', { onclick: (ev) => this.fileMenu(ev.currentTarget) }, h('span.tb-file-ico', {}, icon(this.format === 'txt' ? 'FileText' : this.format === 'inks' ? 'Droplet' : 'FileCode2')), h('span.tb-file-name'), icon('ChevronDown'));
+    const fileIco = this.format === 'txt' ? 'FileText' : this.format === 'inks' ? 'Droplet' : this.format === 'docx' || this.format === 'doc' ? 'FileType' : 'FileCode2';
+    this.fileBtn = h(
+      'div.tb-file',
+      { class: 'f-' + (this.format || 'new') },
+      h('button.tb-file-ico', { title: 'Arquivo', onclick: () => this.fileMenu(this.fileBtn) }, icon(fileIco)),
+      h('span.tb-file-name', { title: 'Clique para renomear', onclick: () => this.editTitle() }),
+      h('button.tb-file-chev', { title: 'Menu do arquivo', onclick: () => this.fileMenu(this.fileBtn) }, icon('ChevronDown')),
+    );
     this.blockBtn = h('button.tb-drop.tb-block', { onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.blockMenu(ev.currentTarget) }, h('span', {}, 'Parágrafo'), icon('ChevronDown'));
     this.fontBtn = h('button.tb-drop.tb-font', { onmousedown: (ev) => ev.preventDefault(), onclick: (ev) => this.pickFont(ev.currentTarget) }, h('span', {}, this.baseFont()), icon('ChevronDown'));
     this.sizeInput = h('input.tb-size', { value: this.baseSize(), title: 'Tamanho da fonte' });
@@ -254,7 +264,7 @@ export class DocEditor {
         ['source', this.format === 'txt' ? 'Texto puro' : 'Markdown', this.format === 'txt' ? 'FileText' : 'Code'],
         ['read', 'Leitura', 'BookOpen'],
       ].map(([id, label, ico]) =>
-        h('button', { class: id === this.mode ? 'on' : '', dataset: { mode: id }, disabled: id === 'source' && this.format === 'inks' ? true : null, title: id === 'source' && this.format === 'inks' ? 'Documentos InkShelf usam só o modo visual' : label, onclick: () => this.setMode(id) }, icon(ico), h('span', {}, label)),
+        h('button', { class: id === this.mode ? 'on' : '', dataset: { mode: id }, disabled: id === 'source' && VISUAL_ONLY.has(this.format) ? true : null, title: id === 'source' && VISUAL_ONLY.has(this.format) ? 'Este formato usa só o modo visual' : label, onclick: () => this.setMode(id) }, icon(ico), h('span', {}, label)),
       ),
     );
 
@@ -313,7 +323,7 @@ export class DocEditor {
     const al = ['left', 'center', 'right', 'justify'].find((a) => e.isActive({ textAlign: a })) || 'left';
     const alIcon = { left: 'TextAlignStart', center: 'TextAlignCenter', right: 'TextAlignEnd', justify: 'TextAlignJustify' }[al];
     this.alignBtn.firstChild.replaceWith(icon(alIcon));
-    this.fileBtn.querySelector('.tb-file-name').textContent = this.title + (this.path ? pathUtil.ext(this.path) : '');
+    if (!this.fileBtn.classList.contains('editing')) this.fileBtn.querySelector('.tb-file-name').textContent = this.title + (this.path ? pathUtil.ext(this.path) : '');
     this.tableBar.classList.toggle('on', e.isActive('table') && this.mode === 'visual');
     if (e.isActive('table') && !this.tableBar.childElementCount) this.buildTableBar();
     this.renderStatusSoon();
@@ -409,7 +419,7 @@ export class DocEditor {
       { label: 'Citação', icon: 'Quote', onClick: () => c().toggleBlockquote().run() },
       { label: 'Bloco de código', icon: 'SquareCode', onClick: () => c().toggleCodeBlock().run() },
       { label: 'Lista de tarefas', icon: 'ListTodo', onClick: () => c().toggleTaskList().run() },
-      { label: 'Tabela 3 × 3', icon: 'Table', onClick: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { label: 'Tabela 3 × 3', icon: 'Table', onClick: () => this.insertTable(3, 3) },
       { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
       { sep: true },
       { label: 'Data de hoje', icon: 'Calendar', onClick: () => c().insertContent(new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })).run() },
@@ -439,11 +449,64 @@ export class DocEditor {
         });
         cell.addEventListener('click', () => {
           closeMenu();
-          this.editor.chain().focus().insertTable({ rows: rr, cols: cc, withHeaderRow: true }).run();
+          this.insertTable(rr, cc);
         });
         grid.append(cell);
       }
     popover(anchor, h('div.table-chooser', {}, label, grid));
+  }
+
+  /** Inserts a table after the selection (never replacing the selected text). */
+  insertTable(rows, cols) {
+    const { to, empty } = this.editor.state.selection;
+    const ch = this.editor.chain().focus();
+    if (!empty) ch.setTextSelection(to);
+    ch.insertTable({ rows, cols, withHeaderRow: true }).run();
+  }
+
+  /** Inline rename: for a saved file this renames it on disk. */
+  editTitle() {
+    const nameEl = this.fileBtn.querySelector('.tb-file-name');
+    if (nameEl.querySelector('input')) return;
+    const input = h('input.tb-file-input', { value: this.title, spellcheck: false });
+    nameEl.replaceChildren(input);
+    this.fileBtn.classList.add('editing');
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = async (commit) => {
+      if (done) return;
+      done = true;
+      this.fileBtn.classList.remove('editing');
+      const v = input.value.replace(/[\\/:*?"<>|]+/g, '').trim();
+      if (commit && v && v !== this.title) await this.rename(v);
+      this.refreshToolbar();
+      if (this.mode === 'visual') this.editor.commands.focus();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') (e.preventDefault(), finish(true));
+      if (e.key === 'Escape') (e.preventDefault(), finish(false));
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  async rename(name) {
+    if (!this.path) {
+      this.untitled = name;
+      this.onTitle?.(this.title, null);
+      return;
+    }
+    const target = pathUtil.join(pathUtil.dirname(this.path), name + pathUtil.ext(this.path));
+    try {
+      await window.shelf.file.rename(this.path, target);
+      this.path = target;
+      this.onTitle?.(this.title, this.path);
+      toast('Arquivo renomeado');
+    } catch (e) {
+      toast('Não foi possível renomear: ' + (e?.message || e).toString().replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'err', 4000);
+    }
+    this.renderStatus();
   }
 
   buildTableBar() {
@@ -484,6 +547,7 @@ export class DocEditor {
         onClick: async () => {
           const u = await prompt('Imagem da internet', { label: 'Endereço da imagem', placeholder: 'https://…/imagem.png', icon: 'Globe' });
           if (u?.trim()) this.editor.chain().focus().setImage({ src: u.trim() }).run();
+          this.cursorAfterImage();
         },
       },
       { label: 'Colar da área de transferência', icon: 'ClipboardPaste', hint: 'Ctrl+V', onClick: () => this.pasteImage() },
@@ -513,7 +577,14 @@ export class DocEditor {
       if (this.path && this.format === 'md') src = fileUrl(p);
       else src = await urlToDataUrl(fileUrl(p));
       this.editor.chain().focus().setImage({ src, alt: pathUtil.stem(p) }).run();
+      this.cursorAfterImage();
     }
+  }
+
+  /** After inserting an image keep typing on the next line (typing must not replace it). */
+  cursorAfterImage() {
+    const sel = this.editor.state.selection;
+    if (sel.node?.type.name === 'image') this.editor.chain().focus().createParagraphNear().run();
   }
 
   async insertImageFile(file, pos) {
@@ -533,6 +604,7 @@ export class DocEditor {
     const chain = this.editor.chain().focus();
     if (pos != null) chain.insertContentAt(pos, { type: 'image', attrs: { src, alt: file.name.replace(/\.[^.]+$/, '') } }).run();
     else chain.setImage({ src, alt: file.name.replace(/\.[^.]+$/, '') }).run();
+    this.cursorAfterImage();
   }
 
   // ---------------- file menu ----------------
@@ -747,6 +819,30 @@ export class DocEditor {
       pageLabel.textContent = `${String(cur * 2 - 1).padStart(2, '0')}–${String(Math.min(cur * 2, total * 2)).padStart(2, '0')}  ·  ${cur} / ${total}`;
     };
     viewport.addEventListener('scroll', debounce(update, 50));
+    // mouse wheel and drag turn the pages, like in the reader
+    let acc = 0;
+    let last = 0;
+    this.reading.onwheel = (e) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      acc += e.deltaY || e.deltaX;
+      if (Math.abs(acc) < 50 || performance.now() - last < 420) return;
+      last = performance.now();
+      nav(acc > 0 ? 1 : -1);
+      acc = 0;
+    };
+    let dragX = null;
+    book.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) dragX = e.clientX;
+    });
+    book.addEventListener('pointerup', (e) => {
+      if (dragX == null) return;
+      const dx = e.clientX - dragX;
+      dragX = null;
+      if (dx < -50) nav(1);
+      else if (dx > 50) nav(-1);
+    });
+    book.style.cursor = 'grab';
     this.readKeys = (e) => {
       if (this.mode !== 'read') return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') (e.preventDefault(), nav(1));
@@ -908,6 +1004,12 @@ export class DocEditor {
     }
     if (!this.path) return auto ? false : this.saveAs();
     if (this.saving) return false;
+    if (this.format === 'doc') {
+      if (auto) return false;
+      const r = await confirm('Salvar como .docx', 'O formato .doc (Word 97-2003) não pode ser gravado. O documento será salvo como .docx, o formato atual do Word, na mesma pasta.', { ok: 'Salvar como .docx', cancel: 'Cancelar' });
+      if (r !== 'ok') return false;
+      return this.saveTo(pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.docx'));
+    }
     if (!auto && this.needsConfirm()) {
       const feats = this.format === 'md' ? richFeatures(this.editor.getHTML()).join(', ') : 'formatação (negrito, títulos, imagens, listas…)';
       const r = await confirm(
@@ -936,8 +1038,34 @@ export class DocEditor {
     }
   }
 
+  async saveTo(target) {
+    this.saving = true;
+    try {
+      await this.writeTo(target, this.formatOf(target));
+    } catch (e) {
+      toast('Erro ao salvar: ' + (e?.message || e), 'err', 4000);
+      return false;
+    } finally {
+      this.saving = false;
+    }
+    this.path = target;
+    this.format = this.formatOf(target);
+    this.untitled = null;
+    this.dirty = false;
+    this.onDirty?.(false);
+    this.onTitle?.(this.title, this.path);
+    window.shelf.library.upsert(target);
+    this.buildToolbar();
+    this.renderStatus();
+    toast('Documento salvo');
+    return true;
+  }
+
   async writeTo(path, format) {
-    if (format === 'md') {
+    if (format === 'docx') {
+      const inl = await this.inlineImages(this.editor.getHTML());
+      await window.shelf.exporter.docx(this.docxHtml(inl), path, this.title);
+    } else if (format === 'md') {
       await this.prepareHtmlForMd(path);
       await window.shelf.file.writeText(path, this.front + htmlToMd(this.editor.getHTML(), path));
     } else if (format === 'txt') {
@@ -960,16 +1088,19 @@ export class DocEditor {
 
   async saveAs(forceFormat) {
     const rich = richFeatures(this.editor.getHTML()).length > 0;
-    const fmt = forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
+    let fmt = forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
+    if (fmt === 'doc') fmt = 'docx';
     const filters = {
       md: { name: 'Markdown', extensions: ['md'] },
       inks: { name: 'Documento InkShelf (mantém cores, fontes e imagens)', extensions: ['inks'] },
+      docx: { name: 'Documento do Word', extensions: ['docx'] },
       txt: { name: 'Texto puro', extensions: ['txt'] },
     };
-    const order = [fmt, ...['md', 'inks', 'txt'].filter((f) => f !== fmt)];
+    const order = [fmt, ...['md', 'inks', 'docx', 'txt'].filter((f) => f !== fmt)];
     const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.' + fmt) : this.suggestName() + '.' + fmt;
     const out = await window.shelf.dialog.save({ defaultPath: base, filters: order.map((f) => filters[f]) });
     if (!out) return false;
+    if (this.formatOf(out) === 'doc') return this.saveAs('docx');
     const newFormat = this.formatOf(out);
     const oldPath = this.path;
     // re-resolve relative images when moving a markdown doc
@@ -977,7 +1108,7 @@ export class DocEditor {
     this.format = newFormat;
     this.lossAccepted = false;
     let target = out;
-    if (newFormat !== 'inks' && this.needsConfirm()) {
+    if (newFormat !== 'inks' && newFormat !== 'docx' && this.needsConfirm()) {
       const feats = newFormat === 'md' ? richFeatures(this.editor.getHTML()).join(', ') : 'formatação (negrito, títulos, imagens, listas…)';
       const r = await confirm('Parte da formatação vai se perder', `Este documento usa ${feats}, que o formato .${newFormat} não guarda. Quer salvar como documento InkShelf (.inks), que mantém tudo?`, { ok: 'Salvar como .inks', extra: `Manter .${newFormat}`, cancel: 'Cancelar' });
       if (r === 'cancel') {
@@ -1021,15 +1152,7 @@ export class DocEditor {
       const r = await confirm('Recarregar do disco?', 'As alterações não salvas serão perdidas.', { ok: 'Recarregar', danger: true });
       if (r !== 'ok') return;
     }
-    const text = this.format === 'inks' ? null : await window.shelf.file.readText(this.path);
-    let html;
-    if (this.format === 'inks') html = (await window.shelf.file.readInks(this.path)).html;
-    else if (this.format === 'txt') html = txtToHtml(text);
-    else {
-      const { front, body } = splitFrontMatter(text);
-      this.front = front;
-      html = mdToHtml(body, this.path);
-    }
+    const html = await this.readHtml();
     this.suppress = true;
     this.editor.commands.setContent(html, { emitUpdate: false });
     this.suppress = false;
@@ -1066,14 +1189,14 @@ export class DocEditor {
     const fonts = withFonts ? this.fontFaceCss(html) : '';
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
       body{margin:0;background:#fff;color:#2f2622}
-      .doc{max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
+      .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
       h1,h2,h3,h4{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:2.1em}h2{font-size:1.6em}h3{font-size:1.3em}
       p{margin:0 0 .8em}img{max-width:100%;height:auto;border-radius:6px}
       blockquote{margin:1em 0;padding:.4em 1.2em;border-left:4px solid #e8505b;background:#fbf4ea;border-radius:0 10px 10px 0}
       pre{background:#2f2622;color:#f3e9da;padding:14px 18px;border-radius:10px;overflow:auto;font-size:.85em}
       code{font-family:'JetBrains Mono',Consolas,monospace;font-size:.9em}:not(pre)>code{background:#f1e9de;padding:.1em .35em;border-radius:5px}
       table{border-collapse:collapse;width:100%;margin:1em 0}td,th{border:1px solid #d7c8b6;padding:6px 10px;vertical-align:top}th{background:#f1e9de;text-align:left}
-      td p,th p{margin:0}hr{border:0;border-top:2px dashed #d7c8b6;margin:2em 0}
+      td p,th p{margin:0}.doc::after{content:'';display:block;clear:both}hr{border:0;border-top:2px dashed #d7c8b6;margin:2em 0}
       ul[data-type=taskList]{list-style:none;padding-left:4px}ul[data-type=taskList] li{display:flex;gap:8px}ul[data-type=taskList] li>label{flex:none}
       mark{border-radius:3px;padding:0 2px}a{color:#c4452f}
       .hljs-keyword,.hljs-built_in{color:#f29bb6}.hljs-string{color:#8fd18f}.hljs-number,.hljs-literal{color:#f7d84a}.hljs-comment{color:#a08f80;font-style:italic}.hljs-title,.hljs-function{color:#8cc1f0}

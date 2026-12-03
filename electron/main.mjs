@@ -106,6 +106,11 @@ function createWindow() {
   });
   if (settings.get('maximized')) win.maximize();
   win.once('ready-to-show', () => win.show());
+  win.on('enter-full-screen', () => win.webContents.send('win:fullscreen-changed', true));
+  win.on('leave-full-screen', () => win.webContents.send('win:fullscreen-changed', false));
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.control && input.shift && input.key.toLowerCase() === 'i') win.webContents.toggleDevTools();
+  });
   win.webContents.session.setSpellCheckerLanguages(['pt-BR', 'en-US']);
   win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
   win.webContents.session.setPermissionCheckHandler(() => true);
@@ -193,12 +198,13 @@ function textFilters(kind) {
   if (kind === 'image') return [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
   if (kind === 'docs')
     return [
-      { name: 'Documentos suportados', extensions: ['pdf', 'epub', 'md', 'markdown', 'txt', 'inks'] },
+      { name: 'Documentos suportados', extensions: ['pdf', 'epub', 'md', 'markdown', 'txt', 'inks', 'docx', 'doc'] },
       { name: 'PDF', extensions: ['pdf'] },
       { name: 'EPUB', extensions: ['epub'] },
       { name: 'Markdown', extensions: ['md', 'markdown'] },
       { name: 'Texto', extensions: ['txt'] },
       { name: 'Documento InkShelf', extensions: ['inks'] },
+      { name: 'Word', extensions: ['docx', 'doc'] },
     ];
   return [];
 }
@@ -222,9 +228,20 @@ function registerIpc() {
       win.setTitleBarOverlay(overlayColors(dark));
     } catch { /* ignore */ }
   });
-  ipcMain.handle('win:fullscreen', (_e, on) => {
-    win.setFullScreen(on ?? !win.isFullScreen());
-    return win.isFullScreen();
+  ipcMain.handle('win:fullscreen', async (_e, on) => {
+    const want = on ?? !win.isFullScreen();
+    if (want === win.isFullScreen()) return want;
+    // Windows: a maximized frameless window must be restored before going full screen
+    if (want && win.isMaximized()) {
+      win.__wasMaximized = true;
+      win.unmaximize();
+    }
+    win.setFullScreen(want);
+    if (!want && win.__wasMaximized) {
+      win.__wasMaximized = false;
+      setTimeout(() => win.maximize(), 60);
+    }
+    return want;
   });
 
   // ---------- Library ----------
@@ -266,6 +283,31 @@ function registerIpc() {
   // ---------- Files ----------
   ipcMain.handle('file:read', (_e, p) => fs.promises.readFile(p));
   ipcMain.handle('file:readText', (_e, p) => fs.promises.readFile(p, 'utf8'));
+  ipcMain.handle('file:readWord', async (_e, p) => {
+    if (p.toLowerCase().endsWith('.docx')) {
+      const mammoth = (await import('mammoth')).default;
+      const r = await mammoth.convertToHtml(
+        { path: p },
+        { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh", 'u => u', 'strike => s'] },
+      );
+      return { html: r.value };
+    }
+    const WordExtractor = (await import('word-extractor')).default;
+    const doc = await new WordExtractor().extract(p);
+    return { text: doc.getBody() };
+  });
+  ipcMain.handle('file:rename', async (_e, from, to) => {
+    if (path.resolve(from).toLowerCase() !== path.resolve(to).toLowerCase() && fs.existsSync(to)) throw new Error('Já existe um arquivo com esse nome nesta pasta.');
+    await fs.promises.rename(from, to);
+    const old = library.list().items?.find?.((i) => i.id === idFor(from));
+    library.remove(idFor(from));
+    const it = library.upsert(to, old?.source || 'manual', true);
+    if (old && it) library.update(it.id, { favorite: old.favorite, progress: old.progress, lastOpened: Date.now(), customCover: old.customCover, tags: old.tags || [] });
+    // move the annotations along with the file
+    const a = path.join(annDir(), idFor(from) + '.json');
+    if (fs.existsSync(a)) await fs.promises.rename(a, path.join(annDir(), idFor(to) + '.json')).catch(() => {});
+    return to;
+  });
   ipcMain.handle('file:readInks', async (_e, p) => JSON.parse(zlib.gunzipSync(await fs.promises.readFile(p)).toString('utf8')));
   ipcMain.handle('file:writeText', async (_e, p, text) => {
     await fs.promises.writeFile(p, text, 'utf8');

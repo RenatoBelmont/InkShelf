@@ -58,6 +58,40 @@ export const debounce = (fn, ms) => {
 
 // ---------------- Menus ----------------
 let openMenu = null;
+// Menus and popovers are activated on pointerup (with the native click as a
+// fallback) and never take focus away from the editor: on some Windows setups
+// the focus change swallowed the click, so menu actions did nothing.
+const ACT_SEL = 'button, .tc-grid i, [data-act]';
+const FIELD_SEL = 'input, textarea, select, label, [contenteditable="true"]';
+function hardenMenu(el) {
+  let down = null;
+  let suppressUntil = 0;
+  el.addEventListener('mousedown', (e) => {
+    if (!e.target.closest(FIELD_SEL)) e.preventDefault();
+  });
+  el.addEventListener('pointerdown', (e) => {
+    down = e.button === 0 ? e.target.closest(ACT_SEL) : null;
+  });
+  el.addEventListener('pointerup', (e) => {
+    const t = e.target.closest(ACT_SEL);
+    const d = down;
+    down = null;
+    if (!t || t !== d || t.disabled || e.button !== 0 || t.closest(FIELD_SEL)) return;
+    suppressUntil = performance.now() + 600;
+    t.click();
+  });
+  el.addEventListener(
+    'click',
+    (e) => {
+      if (e.isTrusted && e.detail > 0 && performance.now() < suppressUntil) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+}
+
 export function closeMenu() {
   if (openMenu) {
     openMenu.el.remove();
@@ -109,6 +143,7 @@ export function showMenu(anchor, items, opts = {}) {
     el.append(b);
   }
   document.body.append(el);
+  hardenMenu(el);
   position(el, anchor, opts.align);
   const onDown = (e) => {
     if (!el.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) closeMenu();
@@ -118,7 +153,6 @@ export function showMenu(anchor, items, opts = {}) {
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
   });
-  window.addEventListener('blur', closeMenu, { once: true });
   openMenu = {
     el,
     cleanup: () => {
@@ -152,6 +186,7 @@ export function popover(anchor, content, opts = {}) {
   closeMenu();
   const el = h('div.menu', { class: opts.className || '' }, content);
   document.body.append(el);
+  hardenMenu(el);
   position(el, anchor, opts.align);
   const onDown = (e) => {
     if (!el.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) closeMenu();
@@ -188,7 +223,7 @@ export function modal({ title, icon: iconName, body, actions = [], wide = false,
         e.stopPropagation();
         close(null);
       }
-      if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA') {
+      if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA' && !e.target.closest?.('[data-own-enter]')) {
         const primary = actions.find((a) => a.primary);
         if (primary && document.activeElement?.tagName !== 'BUTTON') {
           e.preventDefault();

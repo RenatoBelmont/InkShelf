@@ -14,6 +14,6 @@ WineVmManager.prototype.exec = async function (file, args) {
   throw new Error('wine not available: ' + file);
 };
 
-require('electron-builder').build({ win: ['nsis'], x64: true, publish: 'never' })
+require('electron-builder').build({ win: ['nsis'], x64: true, publish: 'never', config: process.env.ELECTRON_DIST ? { electronDist: process.env.ELECTRON_DIST } : undefined })
   .then((r) => console.log('OK', r))
   .catch((e) => { console.error(e); process.exit(1); });

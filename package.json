@@ -62,7 +62,9 @@
   "dependencies": {
     "@turbodocx/html-to-docx": "^1.24.0",
     "chokidar": "^6.0.0",
-    "font-list": "^2.1.0"
+    "font-list": "^2.1.0",
+    "mammoth": "^1.13.0",
+    "word-extractor": "^1.0.4"
   },
   "productName": "InkShelf",
   "build": {
@@ -142,6 +144,20 @@
         "description": "Livro EPUB",
         "icon": "build/icon.ico",
         "role": "Viewer"
+      },
+      {
+        "ext": "docx",
+        "name": "Word",
+        "description": "Documento do Word",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      },
+      {
+        "ext": "doc",
+        "name": "Word 97-2003",
+        "description": "Documento do Word 97-2003",
+        "icon": "build/icon.ico",
+        "role": "Editor"
       }
     ],
     "publish": null

@@ -91,7 +91,7 @@ export class EpubReader extends ReaderBase {
       flow: scroll ? 'scrolled' : 'paginated',
       manager: scroll ? 'continuous' : 'default',
       spread: scroll ? 'none' : 'auto',
-      minSpreadWidth: 760,
+      minSpreadWidth: 560,
       allowScriptedContent: false,
       gap: 80,
     });
@@ -100,17 +100,57 @@ export class EpubReader extends ReaderBase {
     this.rendition.on('selected', (cfiRange, contents) => this.onSelected(cfiRange, contents));
     this.rendition.on('keyup', (e) => this.onKey(e));
     this.rendition.hooks.content.register((contents) => {
-      contents.document.addEventListener('wheel', (e) => {
-        if (this.mode === 'scroll') return;
-        if (Math.abs(e.deltaY) < 30) return;
-        this.wheelNav(e.deltaY > 0 ? 1 : -1);
+      const doc = contents.document;
+      const st = doc.createElement('style');
+      st.textContent = 'html.hand, html.hand * { user-select: none !important; -webkit-user-select: none !important; -webkit-user-drag: none !important; cursor: grab; } html.hand.grabbing * { cursor: grabbing; }';
+      doc.head.append(st);
+      doc.documentElement.classList.toggle('hand', this.tool === 'hand');
+      doc.addEventListener(
+        'wheel',
+        (e) => {
+          if (e.ctrlKey) {
+            e.preventDefault();
+            this.zoom(e.deltaY < 0 ? 1 : -1);
+            return;
+          }
+          if (this.mode === 'scroll') return;
+          e.preventDefault();
+          this.wheelTurn(e.deltaY || e.deltaX);
+        },
+        { passive: false },
+      );
+      doc.addEventListener('dragstart', (e) => this.tool === 'hand' && e.preventDefault());
+      let down = null;
+      doc.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && this.tool === 'hand' && this.mode !== 'scroll') {
+          down = e.screenX;
+          doc.documentElement.classList.add('grabbing');
+        }
+      });
+      doc.addEventListener('mouseup', (e) => {
+        doc.documentElement.classList.remove('grabbing');
+        if (down == null) return;
+        const dx = e.screenX - down;
+        down = null;
+        if (dx < -50) this.next();
+        else if (dx > 50) this.prev();
       });
     });
     this.rendition.display(cfi || undefined).catch(() => this.rendition.display());
     this.renderHighlights();
   }
 
-  wheelNav = debounce((d) => (d > 0 ? this.next() : this.prev()), 120);
+  totalPages() {
+    return this.locationsReady ? this.book.locations.length() : 0;
+  }
+  goToPage(n) {
+    if (!this.locationsReady) return;
+    const cfi = this.book.locations.cfiFromLocation(Math.max(0, n - 1));
+    if (cfi) this.rendition.display(cfi);
+  }
+  onToolChange(t) {
+    for (const c of this.rendition?.getContents?.() || []) c.document.documentElement.classList.toggle('hand', t === 'hand');
+  }
 
   registerThemes() {
     for (const [id, t] of Object.entries(THEMES)) {
@@ -196,6 +236,7 @@ export class EpubReader extends ReaderBase {
 
   onRelocated(loc) {
     this.lastLoc = loc;
+    this.frame?.classList.toggle('single', this.rendition?.manager?.layout?.divisor === 1);
     const start = loc.start;
     const chapter = this.chapterOf(start.href);
     this.chapter = chapter;
@@ -205,7 +246,8 @@ export class EpubReader extends ReaderBase {
     if (loc.atEnd) frac = 1;
     const pg = start.displayed ? `${start.displayed.page}/${start.displayed.total}` : '';
     const label = [chapter, pg && `pág. ${pg}`].filter(Boolean).join(' · ') || '—';
-    this.updateProgress(frac, label, this.locationsReady || loc.atEnd ? Math.round(frac * 100) + '%' : '…');
+    const big = this.locationsReady ? String((this.book.locations.locationFromCfi(start.cfi) || 0) + 1) : String(start.displayed?.page || '·');
+    this.updateProgress(frac, label, this.locationsReady || loc.atEnd ? Math.round(frac * 100) + '%' : '…', big);
     this.slider.disabled = !this.locationsReady;
     this.ann.position = start.cfi;
     this.saveProgress({ progress: frac, position: start.cfi, lastOpened: Date.now() });
@@ -242,6 +284,7 @@ export class EpubReader extends ReaderBase {
 
   // ---------- highlights ----------
   onSelected(cfiRange, contents) {
+    if (this.tool === 'hand') return;
     const range = contents.range(cfiRange);
     const text = range.toString().replace(/\s+/g, ' ').trim();
     if (!text) return;
