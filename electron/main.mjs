@@ -426,6 +426,19 @@ function registerIpc() {
     library.close();
     win?.close();
   });
+  const debugFile = () => path.join(dataDir(), 'inkshelf-debug.log');
+  ipcMain.on('debug:log', (_e, line) => {
+    try {
+      const f = debugFile();
+      if (fs.existsSync(f) && fs.statSync(f).size > 512 * 1024) fs.renameSync(f, f + '.old');
+      fs.appendFileSync(f, `${new Date().toISOString()} ${String(line).slice(0, 2000)}\n`);
+    } catch {}
+  });
+  ipcMain.handle('debug:open', () => {
+    const f = debugFile();
+    if (!fs.existsSync(f)) fs.writeFileSync(f, '');
+    shell.showItemInFolder(f);
+  });
   ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion() }));
 }
 

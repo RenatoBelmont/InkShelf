@@ -58,35 +58,69 @@ export const debounce = (fn, ms) => {
 
 // ---------------- Menus ----------------
 let openMenu = null;
-// Menus and popovers are activated on pointerup (with the native click as a
-// fallback) and never take focus away from the editor: on some Windows setups
-// the focus change swallowed the click, so menu actions did nothing.
+// Menu and popover items must fire reliably on every machine. On some Windows
+// setups the plain click never arrived (focus changes, touch/pen input turning
+// into a cancelled pan inside the scrollable menu, ...), so an item is
+// activated by whichever of pointerup / mouseup / click comes first, once per
+// press. The menu never takes focus from the editor. Every step is written to
+// the diagnostic log so a failure on the user's machine can be traced.
 const ACT_SEL = 'button, .tc-grid i, [data-act]';
 const FIELD_SEL = 'input, textarea, select, label, [contenteditable="true"]';
+const dlog = (m) => {
+  try {
+    window.shelf?.debug?.log(m);
+  } catch {}
+};
+const desc = (t) => (t ? (t.tagName || '').toLowerCase() + (t.className && typeof t.className === 'string' ? '.' + t.className.trim().split(/\s+/).join('.') : '') + (t.textContent ? ` "${t.textContent.trim().slice(0, 30)}"` : '') : '-');
 function hardenMenu(el) {
   let down = null;
-  let suppressUntil = 0;
+  let pressDone = false; // this press already ran its item
+  const activate = (t, how, force = false) => {
+    if (pressDone && !force) return;
+    pressDone = true;
+    dlog(`menu activate via ${how}: ${desc(t)}`);
+    t.dataset.synthetic = '1';
+    try {
+      t.click();
+    } finally {
+      delete t.dataset.synthetic;
+    }
+  };
+  const press = (e, kind) => {
+    const t = e.target.closest?.(ACT_SEL);
+    dlog(`menu ${kind} btn=${e.button} type=${e.pointerType || 'mouse'} target=${desc(t || e.target)}`);
+    if (kind === 'pointerdown' || !down) pressDone = false;
+    if (e.button !== 0 || !t || t.closest(FIELD_SEL)) return;
+    down = t;
+  };
+  const release = (e, kind) => {
+    const t = e.target.closest?.(ACT_SEL);
+    const d = down;
+    dlog(`menu ${kind} btn=${e.button} type=${e.pointerType || 'mouse'} target=${desc(t || e.target)} same=${t === d}`);
+    if (!t || e.button !== 0 || t.disabled || t.closest(FIELD_SEL)) return;
+    if (d && t !== d) return;
+    down = null;
+    activate(t, kind);
+  };
   el.addEventListener('mousedown', (e) => {
     if (!e.target.closest(FIELD_SEL)) e.preventDefault();
+    press(e, 'mousedown');
   });
-  el.addEventListener('pointerdown', (e) => {
-    down = e.button === 0 ? e.target.closest(ACT_SEL) : null;
-  });
-  el.addEventListener('pointerup', (e) => {
-    const t = e.target.closest(ACT_SEL);
-    const d = down;
-    down = null;
-    if (!t || t !== d || t.disabled || e.button !== 0 || t.closest(FIELD_SEL)) return;
-    suppressUntil = performance.now() + 600;
-    t.click();
-  });
+  el.addEventListener('pointerdown', (e) => press(e, 'pointerdown'));
+  el.addEventListener('pointerup', (e) => release(e, 'pointerup'));
+  el.addEventListener('mouseup', (e) => release(e, 'mouseup'));
+  el.addEventListener('pointercancel', (e) => dlog(`menu pointercancel type=${e.pointerType}`));
   el.addEventListener(
     'click',
     (e) => {
-      if (e.isTrusted && e.detail > 0 && performance.now() < suppressUntil) {
-        e.stopImmediatePropagation();
-        e.preventDefault();
-      }
+      const t = e.target.closest?.(ACT_SEL);
+      if (!t || t.dataset.synthetic || t.closest(FIELD_SEL)) return;
+      // a real click: run it unless pointerup/mouseup already did
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      // detail 0 = keyboard or programmatic click: always run it
+      if (!t.disabled) activate(t, 'click', e.detail === 0);
+      pressDone = false; // the click ends the press
     },
     true,
   );

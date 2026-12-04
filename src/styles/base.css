@@ -679,6 +679,7 @@ svg.lucide {
 
 /* ============ Popovers, menus, modals, toasts ============ */
 .menu {
+  -webkit-app-region: no-drag;
   position: fixed;
   z-index: 1000;
   min-width: 210px;
@@ -923,4 +924,16 @@ textarea,
 .cm-editor * {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* Menu items never start a touch pan, so a press on them can't turn into a
+   cancelled pointer (and a lost click) on touch screens and pens. */
+.menu button,
+.menu [data-act],
+.menu .tc-grid i {
+  touch-action: none;
+}
+.modal-back,
+.toast {
+  -webkit-app-region: no-drag;
 }

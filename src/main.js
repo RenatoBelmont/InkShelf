@@ -298,11 +298,12 @@ function setupFullscreenAndErrors() {
   let last = 0;
   const report = (msg) => {
     console.error(msg);
+    window.shelf.debug?.log('ERROR ' + msg);
     if (performance.now() - last < 4000) return;
     last = performance.now();
     toast('Algo deu errado: ' + String(msg).slice(0, 140), 'err');
   };
-  window.addEventListener('error', (e) => e.message && !/ResizeObserver/.test(e.message) && report(e.message));
+  window.addEventListener('error', (e) => e.message && !/ResizeObserver/.test(e.message) && report(e.message + (e.error?.stack ? ' | ' + e.error.stack.split('\n').slice(0, 3).join(' < ') : '')));
   window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason));
 }
 

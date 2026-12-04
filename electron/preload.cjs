@@ -9,6 +9,7 @@ const on = (ch) => (cb) => {
 
 contextBridge.exposeInMainWorld('shelf', {
   platform: process.platform,
+  debug: { log: (s) => ipcRenderer.send('debug:log', String(s)), open: invoke('debug:open') },
   settings: { get: invoke('settings:get'), set: invoke('settings:set') },
   theme: { systemDark: invoke('theme:systemDark'), onSystemChange: on('theme:system-changed') },
   win: { overlay: invoke('win:overlay'), fullscreen: invoke('win:fullscreen'), onFullscreen: on('win:fullscreen-changed') },

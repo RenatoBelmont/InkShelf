@@ -144,6 +144,7 @@ export class SettingsView {
         h(
           'div.about',
           {},
+          h('div.row', { style: { justifyContent: 'flex-start', marginBottom: '10px' } }, h('button.btn.sm', { onclick: () => window.shelf.debug.open() }, icon('Bug'), 'Abrir registro de diagnóstico')),
           h('p', {}, 'Estante, leitor e editor de textos. PDF via pdf.js, EPUB via epub.js, editor TipTap, virada de página com StPageFlip e ícones Lucide.'),
           h('div.kbd-grid', {}, ...[
             ['Ctrl + N', 'Novo documento'],
