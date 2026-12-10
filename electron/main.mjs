@@ -20,7 +20,8 @@ protocol.registerSchemesAsPrivileged([
 if (process.env.INKSHELF_USERDATA) app.setPath('userData', process.env.INKSHELF_USERDATA);
 
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  // another InkShelf is running: it receives our files via 'second-instance'
+  app.exit(0);
 }
 
 let win = null;
@@ -30,6 +31,7 @@ let gfonts = null;
 let forceClose = false;
 const exportPages = new Map();
 const pendingFiles = [];
+let rendererReady = false; // set once the page has asked for pending files
 const dataDir = () => app.getPath('userData');
 
 const DEFAULT_SETTINGS = {
@@ -48,25 +50,27 @@ const DEFAULT_SETTINGS = {
   view: 'shelf',
 };
 
-function filesFromArgv(argv) {
+function filesFromArgv(argv, cwd = process.cwd()) {
   return argv
     .slice(1)
-    .filter((a) => !a.startsWith('-'))
-    .map((a) => path.resolve(a))
+    .filter((a) => a && !a.startsWith('-'))
+    .map((a) => a.replace(/^"(.*)"$/, '$1'))
+    .map((a) => (/^file:\/\//i.test(a) ? fileURLToPath(a) : a))
+    .map((a) => path.resolve(cwd, a))
     .filter((a) => SUPPORTED.includes(path.extname(a).toLowerCase()) && fs.existsSync(a));
 }
 
 function sendOpenFiles(files) {
   if (!files.length) return;
-  if (win && !win.isDestroyed() && win.webContents && !win.webContents.isLoading()) {
+  if (rendererReady && win && !win.isDestroyed() && !win.webContents.isLoading()) {
     win.webContents.send('app:open-files', files);
   } else {
     pendingFiles.push(...files);
   }
 }
 
-app.on('second-instance', (_e, argv) => {
-  sendOpenFiles(filesFromArgv(argv));
+app.on('second-instance', (_e, argv, workingDirectory) => {
+  sendOpenFiles(filesFromArgv(argv, workingDirectory || process.cwd()));
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
@@ -159,11 +163,10 @@ function createWindow() {
       win.webContents.send('app:request-close');
     }
   });
-  win.webContents.on('did-finish-load', () => {
-    if (pendingFiles.length) {
-      win.webContents.send('app:open-files', pendingFiles.splice(0));
-    }
-  });
+  // files are handed over only when the page asks for them (app:takeOpenFiles),
+  // so nothing is sent before the page is listening
+  win.webContents.on('did-start-loading', () => (rendererReady = false));
+  win.webContents.on('render-process-gone', () => (rendererReady = false));
 
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadURL('app://inkshelf/index.html');
@@ -419,7 +422,10 @@ function registerIpc() {
   });
 
   // ---------- App lifecycle ----------
-  ipcMain.handle('app:takeOpenFiles', () => pendingFiles.splice(0));
+  ipcMain.handle('app:takeOpenFiles', () => {
+    rendererReady = true;
+    return pendingFiles.splice(0);
+  });
   ipcMain.handle('app:closeConfirmed', () => {
     forceClose = true;
     settings.flush();

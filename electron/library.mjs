@@ -18,7 +18,7 @@ function textMeta(file, type) {
     if (type === 'inks') {
       const doc = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
       meta.title = doc.title || null;
-      meta.author = doc.author || null;
+      meta.author = doc.author || (doc.story?.chapters?.length ? `História · ${doc.story.chapters.length} ${doc.story.chapters.length === 1 ? 'capítulo' : 'capítulos'}` : null);
       const text = (doc.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       meta.excerpt = text.slice(0, 220);
       if (!meta.title) {

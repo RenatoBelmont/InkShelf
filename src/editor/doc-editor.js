@@ -23,6 +23,7 @@ import { actions } from '../lib/actions.js';
 import { SearchReplace } from './search-ext.js';
 import { mdToHtml, htmlToMd, txtToHtml, richFeatures, splitFrontMatter } from './markdown.js';
 import { fontPicker, cssFamily, EMBEDDED } from './fonts.js';
+import { StoryMode } from './story.js';
 
 const lowlight = createLowlight(common);
 
@@ -45,7 +46,7 @@ const WIDTHS = { narrow: 640, normal: 780, wide: 980 };
 let untitledCounter = 1;
 
 export class DocEditor {
-  constructor(root, { path, onTitle, onDirty }) {
+  constructor(root, { path, onTitle, onDirty, story = false }) {
     this.root = root;
     this.path = path || null;
     this.onTitle = onTitle;
@@ -55,7 +56,8 @@ export class DocEditor {
     this.mode = 'visual';
     this.front = '';
     this.docSettings = {};
-    this.untitled = path ? null : `Sem título ${untitledCounter++}`;
+    this.untitled = path ? null : story ? `Nova história ${untitledCounter++}` : `Sem título ${untitledCounter++}`;
+    this.storyData = story && !path ? StoryMode.blank() : null;
     this.autosave = debounce(() => this.save({ silent: true, auto: true }), 1800);
   }
 
@@ -73,6 +75,11 @@ export class DocEditor {
       const doc = await window.shelf.file.readInks(this.path);
       this.docSettings = doc.settings || {};
       this.meta = { title: doc.title, author: doc.author, created: doc.created };
+      if (doc.story) {
+        this.storyData = doc.story;
+        const cur = doc.story.chapters?.find((c) => c.id === doc.story.current) || doc.story.chapters?.[0];
+        return cur?.html || '';
+      }
       return doc.html || '';
     }
     if (this.format === 'docx' || this.format === 'doc') {
@@ -97,7 +104,9 @@ export class DocEditor {
         return;
       }
     }
+    if (!this.path && this.storyData) html = this.storyData.chapters[0].html;
     this.build(html);
+    if (this.storyData) this.enableStory(this.storyData);
     const item = state.items.find((i) => i.path === this.path);
     if (item) window.shelf.library.update(item.id, { lastOpened: Date.now() });
   }
@@ -199,6 +208,42 @@ export class DocEditor {
     setTimeout(() => this.editor.commands.focus('start'), 60);
   }
 
+  // ---------------- story mode ----------------
+  enableStory(data) {
+    this.story = new StoryMode(this, data);
+    this.buildToolbar();
+    this.renderStatus();
+  }
+  /** Turns the current document into a book: each "Título 1" starts a chapter. */
+  async convertToStory() {
+    if (this.story) return;
+    const html = this.editor.getHTML();
+    const data = StoryMode.fromHtml(html);
+    const n = data.chapters.length;
+    const r = await confirm(
+      'Transformar em história?',
+      `O documento vira um livro com ${n} ${n === 1 ? 'capítulo' : 'capítulos'} (cada “Título 1” começa um capítulo), com fichas, gaveta de personagens, anotações e metas. Ele passa a ser salvo como documento InkShelf (.inks).`,
+      { ok: 'Transformar' },
+    );
+    if (r !== 'ok') return;
+    this.suppress = true;
+    this.editor.commands.setContent(data.chapters[0].html, { emitUpdate: false });
+    this.suppress = false;
+    this.enableStory(data);
+    this.markDirty();
+    toast('Pronto! Os capítulos estão na lateral esquerda.');
+  }
+  /** What exports and the reading mode show: the whole book in story mode. */
+  exportHtml() {
+    if (this.exportOverride) return this.exportOverride.html;
+    return this.story ? this.story.fullHtml() : this.editor.getHTML();
+  }
+  exportText() {
+    if (!this.story && !this.exportOverride) return this.editor.getText({ blockSeparator: '\n' });
+    const doc = new DOMParser().parseFromString(`<body>${this.exportHtml()}</body>`, 'text/html');
+    return [...doc.body.querySelectorAll('h1,h2,h3,h4,p,li > p,td > p')].map((n) => n.textContent).join('\n');
+  }
+
   // ---------------- appearance ----------------
   baseFont() {
     return this.docSettings.font || state.settings.editorFont || 'Literata';
@@ -264,7 +309,7 @@ export class DocEditor {
         ['source', this.format === 'txt' ? 'Texto puro' : 'Markdown', this.format === 'txt' ? 'FileText' : 'Code'],
         ['read', 'Leitura', 'BookOpen'],
       ].map(([id, label, ico]) =>
-        h('button', { class: id === this.mode ? 'on' : '', dataset: { mode: id }, disabled: id === 'source' && VISUAL_ONLY.has(this.format) ? true : null, title: id === 'source' && VISUAL_ONLY.has(this.format) ? 'Este formato usa só o modo visual' : label, onclick: () => this.setMode(id) }, icon(ico), h('span', {}, label)),
+        h('button', { class: id === this.mode ? 'on' : '', dataset: { mode: id }, disabled: id === 'source' && (VISUAL_ONLY.has(this.format) || this.story) ? true : null, title: id === 'source' && (VISUAL_ONLY.has(this.format) || this.story) ? 'Este formato usa só o modo visual' : label, onclick: () => this.setMode(id) }, icon(ico), h('span', {}, label)),
       ),
     );
 
@@ -627,6 +672,11 @@ export class DocEditor {
         ],
       },
       { sep: true },
+      this.story
+        ? { label: 'Quadro do livro', icon: 'LayoutGrid', onClick: () => this.story.setView('board') }
+        : { label: 'Transformar em história (capítulos)…', icon: 'BookHeart', onClick: () => this.convertToStory() },
+      { label: 'Nova história', icon: 'BookPlus', onClick: () => actions.newStory() },
+      { sep: true },
       { label: 'Aparência do documento…', icon: 'Palette', onClick: () => this.appearanceDialog() },
       this.path ? { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(this.path) } : null,
       this.path ? { label: 'Recarregar do disco', icon: 'RefreshCw', onClick: () => this.reload() } : null,
@@ -799,7 +849,7 @@ export class DocEditor {
   }
 
   showReading() {
-    const content = h('article.read-content.ed-prose', { html: this.editor.getHTML() });
+    const content = h('article.read-content.ed-prose', { html: this.exportHtml() });
     content.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
     content.querySelectorAll('input').forEach((n) => (n.disabled = true));
     const pageLabel = h('span.read-page');
@@ -875,6 +925,7 @@ export class DocEditor {
   }
   needsConfirm() {
     if (this.lossAccepted) return false;
+    if (this.story) return this.format !== 'inks';
     if (this.format === 'md') return richFeatures(this.editor.getHTML()).length > 0;
     if (this.format === 'txt') return this.txtLoses();
     return false;
@@ -902,8 +953,7 @@ export class DocEditor {
       h('span.st-path', { title: this.path || '' }, this.path || 'Documento novo, escolha onde salvar'),
       h('span.st-spacer'),
       h('button.st-btn', { title: 'Sumário do documento', class: this.root.classList.contains('outline-on') ? 'on' : '', onclick: () => this.toggleOutline() }, icon('ListTree'), 'Sumário'),
-      h('span', {}, `${words.toLocaleString('pt-BR')} palavras`),
-      h('span', {}, `${chars.toLocaleString('pt-BR')} caracteres`),
+      ...(this.story ? this.story.statusBits() : [h('span', {}, `${words.toLocaleString('pt-BR')} palavras`), h('span', {}, `${chars.toLocaleString('pt-BR')} caracteres`)]),
       h('span', {}, `~${mins} min de leitura`),
       h('button.st-save', { class: this.dirty ? 'dirty' : 'ok', title: 'Salvar (Ctrl+S)', onclick: () => this.save() }, h('i'), saved, this.dirty ? h('span.st-save-btn', {}, icon('Save'), 'Salvar') : null),
     );
@@ -1004,6 +1054,7 @@ export class DocEditor {
     }
     if (!this.path) return auto ? false : this.saveAs();
     if (this.saving) return false;
+    if (this.story && this.format !== 'inks') return auto ? false : this.saveAs('inks');
     if (this.format === 'doc') {
       if (auto) return false;
       const r = await confirm('Salvar como .docx', 'O formato .doc (Word 97-2003) não pode ser gravado. O documento será salvo como .docx, o formato atual do Word, na mesma pasta.', { ok: 'Salvar como .docx', cancel: 'Cancelar' });
@@ -1071,14 +1122,16 @@ export class DocEditor {
     } else if (format === 'txt') {
       await window.shelf.file.writeText(path, this.editor.getText({ blockSeparator: '\n' }));
     } else {
-      const html = await this.inlineImages(this.editor.getHTML());
-      const firstH = this.editor.state.doc.firstChild?.type.name === 'heading' ? this.editor.state.doc.firstChild.textContent : null;
+      const packed = this.story ? await this.story.serialize() : null;
+      const html = packed ? packed.html : await this.inlineImages(this.editor.getHTML());
+      const firstH = !packed && this.editor.state.doc.firstChild?.type.name === 'heading' ? this.editor.state.doc.firstChild.textContent : null;
       await window.shelf.file.writeInks(path, {
         format: 'inkshelf',
         version: 1,
         title: firstH || pathUtil.stem(path),
         author: this.meta?.author || null,
         html,
+        ...(packed ? { story: packed.story } : {}),
         settings: this.docSettings,
         created: this.meta?.created || Date.now(),
         modified: Date.now(),
@@ -1088,7 +1141,7 @@ export class DocEditor {
 
   async saveAs(forceFormat) {
     const rich = richFeatures(this.editor.getHTML()).length > 0;
-    let fmt = forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
+    let fmt = this.story ? 'inks' : forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
     if (fmt === 'doc') fmt = 'docx';
     const filters = {
       md: { name: 'Markdown', extensions: ['md'] },
@@ -1096,10 +1149,12 @@ export class DocEditor {
       docx: { name: 'Documento do Word', extensions: ['docx'] },
       txt: { name: 'Texto puro', extensions: ['txt'] },
     };
-    const order = [fmt, ...['md', 'inks', 'docx', 'txt'].filter((f) => f !== fmt)];
+    const order = this.story ? ['inks'] : [fmt, ...['md', 'inks', 'docx', 'txt'].filter((f) => f !== fmt)];
     const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.' + fmt) : this.suggestName() + '.' + fmt;
-    const out = await window.shelf.dialog.save({ defaultPath: base, filters: order.map((f) => filters[f]) });
+    let out = await window.shelf.dialog.save({ defaultPath: base, filters: order.map((f) => filters[f]) });
     if (!out) return false;
+    // a book keeps chapters, cards and notes: only .inks can hold it (export covers the rest)
+    if (this.story && this.formatOf(out) !== 'inks') out = pathUtil.join(pathUtil.dirname(out), pathUtil.stem(out) + '.inks');
     if (this.formatOf(out) === 'doc') return this.saveAs('docx');
     const newFormat = this.formatOf(out);
     const oldPath = this.path;
@@ -1208,13 +1263,14 @@ export class DocEditor {
     if (this.mode === 'source') this.setMode('visual');
     const ext = { pdf: 'pdf', docx: 'docx', html: 'html', md: 'md', txt: 'txt' }[kind];
     const names = { pdf: 'PDF', docx: 'Documento do Word', html: 'Página web', md: 'Markdown', txt: 'Texto' };
-    const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), pathUtil.stem(this.path) + '.' + ext) : this.suggestName() + '.' + ext;
+    const stem = this.exportOverride?.name ? this.exportOverride.name.replace(/[\\/:*?"<>|]+/g, '-') : null;
+    const base = this.path ? pathUtil.join(pathUtil.dirname(this.path), (stem || pathUtil.stem(this.path)) + '.' + ext) : (stem || this.suggestName()) + '.' + ext;
     const out = await window.shelf.dialog.save({ defaultPath: base, filters: [{ name: names[kind], extensions: [ext] }] });
     if (!out) return;
     try {
-      const html = this.editor.getHTML();
+      const html = this.exportHtml();
       if (kind === 'md') await window.shelf.file.writeText(out, htmlToMd(html, out));
-      else if (kind === 'txt') await window.shelf.file.writeText(out, this.editor.getText({ blockSeparator: '\n' }));
+      else if (kind === 'txt') await window.shelf.file.writeText(out, this.exportText());
       else if (kind === 'html') await window.shelf.file.writeText(out, this.standaloneHtml(await this.inlineImages(html)));
       else if (kind === 'pdf') {
         toast('Gerando PDF…', 'info', 1500);
@@ -1249,6 +1305,7 @@ export class DocEditor {
   }
   destroy() {
     this.destroyed = true;
+    this.story?.destroy();
     this.autosave.cancel();
     this.renderStatusSoon.cancel?.();
     this.refreshOutlineSoon.cancel?.();

@@ -4,6 +4,7 @@ import './styles/hub.css';
 import './styles/reader.css';
 import './styles/editor.css';
 import './styles/settings.css';
+import './styles/story.css';
 
 import { h, icon, confirm, toast, pathUtil, closeMenu } from './ui/ui.js';
 import { state, emit, on, setSetting, effectiveDark } from './lib/state.js';
@@ -214,10 +215,12 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
 
 actions.openItem = (it) => actions.openPath(it.path);
 
-actions.newDocument = async () => {
+actions.newStory = () => actions.newDocument({ story: true });
+actions.newDocument = async ({ story = false } = {}) => {
   const { DocEditor } = await import('./editor/doc-editor.js');
-  const tab = addTab('md', { title: 'Sem título' });
+  const tab = addTab(story ? 'inks' : 'md', { title: story ? 'Nova história' : 'Sem título' });
   tab.inst = new DocEditor(tab.view, {
+    story,
     onTitle: (t, np) => {
       tab.title = t;
       if (np) {
