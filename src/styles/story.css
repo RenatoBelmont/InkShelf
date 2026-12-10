@@ -1411,8 +1411,8 @@ body.st-focus .shell {
 
 /* ---------- chapter tabs on the page's left edge ---------- */
 .doc-editor.story .ed-paper {
-  /* room on the left for the tabs */
-  margin-left: max(190px, calc((100% - min(100%, var(--doc-width))) / 2));
+  /* room on the left for the (collapsed) tabs */
+  margin-left: max(64px, calc((100% - min(100%, var(--doc-width))) / 2));
   margin-right: max(24px, calc((100% - min(100%, var(--doc-width))) / 2));
 }
 .st-tabs {
@@ -1562,4 +1562,66 @@ body.st-focus .shell {
   inset: 0;
   opacity: 0;
   border-radius: inherit;
+}
+
+/* collapsed by default: only the chapter number shows; hovering the column
+   (.open, toggled in story.js) grows every tab to the right, over the page
+   edge, in a quick cascade, showing its full title */
+.st-tabs-in {
+  --tab-max: 200px;
+  right: auto;
+  left: -132px; /* 76px page padding + 56px collapsed tab */
+  width: calc(var(--tab-max) + 12px);
+  align-items: flex-start;
+  padding: 2px 0 8px;
+  pointer-events: none;
+}
+.st-tab {
+  pointer-events: auto;
+  min-width: 0 !important;
+  max-width: none;
+  width: 48px;
+  padding: 0 12px 0 20px;
+  transition: transform 0.25s var(--spring), filter 0.2s, width 0.32s var(--spring) var(--d, 0ms);
+}
+.st-tab.on {
+  width: 58px;
+}
+.st-tab-num {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 14px;
+  width: 30px;
+  font: 800 13px/34px var(--font-ui);
+  text-align: center;
+  transition: opacity 0.15s;
+}
+.st-tab.on .st-tab-num {
+  left: 16px;
+  width: 36px;
+}
+.st-tab .st-tab-full {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.st-tabs-in.open .st-tab:not(.add),
+.st-tabs-in:focus-within .st-tab:not(.add) {
+  width: calc(var(--tab-max) - 10px);
+}
+.st-tabs-in.open .st-tab.on,
+.st-tabs-in:focus-within .st-tab.on {
+  width: var(--tab-max);
+}
+.st-tabs-in.open .st-tab-num,
+.st-tabs-in:focus-within .st-tab-num {
+  opacity: 0;
+}
+.st-tabs-in.open .st-tab-full,
+.st-tabs-in:focus-within .st-tab-full {
+  opacity: 1;
+  transition-delay: calc(var(--d, 0ms) + 110ms);
+}
+.st-tab.add {
+  width: 48px;
 }

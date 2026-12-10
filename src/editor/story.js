@@ -380,10 +380,11 @@ export class StoryMode {
       return lum > 0.62 ? '#3b2c22' : '#fff';
     };
     const cur = this.data.current;
+    const old = this.tabs.querySelector('.st-tabs-in');
     this.tabs.replaceChildren(
       h(
         'div.st-tabs-in',
-        {},
+        { onmouseenter: (e) => this.openTabs(e.currentTarget, true), onmouseleave: (e) => this.openTabs(e.currentTarget, false) },
         this.data.chapters.map((ch, i) =>
           h(
             'button.st-tab',
@@ -394,12 +395,40 @@ export class StoryMode {
               onclick: () => this.openChapter(ch.id),
               oncontextmenu: (e) => (e.preventDefault(), this.tabMenu(ch, { x: e.clientX, y: e.clientY })),
             },
-            h('span', {}, ch.title.toUpperCase()),
+            h('b.st-tab-num', {}, String(i + 1)),
+            h('span.st-tab-full', {}, ch.title.toUpperCase()),
           ),
         ),
         h('button.st-tab.add', { title: 'Novo capítulo', onclick: () => this.addChapter(this.data.chapters.at(-1)) }, icon('Plus')),
       ),
     );
+    const box = this.tabs.querySelector('.st-tabs-in');
+    if (old) box.scrollTop = old.scrollTop;
+    if (this.tabsOpen) {
+      this.fitTabs(box);
+      box.classList.add('open');
+    }
+  }
+  /** Width of the expanded tabs, and the cascade delay of each one. */
+  fitTabs(box) {
+    // expanded tabs grow over the page; keep them inside the visible scroll area
+    const left = box.getBoundingClientRect().left - this.ed.scroll.getBoundingClientRect().left;
+    const max = Math.max(120, Math.min(200, this.ed.scroll.clientWidth - left - 24));
+    box.style.setProperty('--tab-max', max + 'px');
+    box.querySelectorAll('.st-tab').forEach((t, i) => t.style.setProperty('--d', Math.min(i, 12) * 22 + 'ms'));
+  }
+  openTabs(box, open) {
+    // kept on the instance too: refresh() rebuilds the tabs under the mouse
+    clearTimeout(this.tabsTimer);
+    if (open) {
+      this.tabsOpen = true;
+      this.fitTabs(box);
+      box.classList.add('open');
+    } else
+      this.tabsTimer = setTimeout(() => {
+        this.tabsOpen = false;
+        this.tabs.querySelector('.st-tabs-in')?.classList.remove('open');
+      }, 160);
   }
   tabMenu(ch, at) {
     const pick = (c) => {
