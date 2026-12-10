@@ -1408,3 +1408,158 @@ body.st-focus .shell {
   width: 15px;
   height: 15px;
 }
+
+/* ---------- chapter tabs on the page's left edge ---------- */
+.doc-editor.story .ed-paper {
+  /* room on the left for the tabs */
+  margin-left: max(190px, calc((100% - min(100%, var(--doc-width))) / 2));
+  margin-right: max(24px, calc((100% - min(100%, var(--doc-width))) / 2));
+}
+.st-tabs {
+  position: sticky;
+  top: 18px;
+  height: 0;
+  margin-top: -30px;
+  z-index: 3;
+}
+.st-tabs-in {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 76px); /* the page's left border (76px = page padding) */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-height: calc(100vh - 290px);
+  overflow-y: auto;
+  overflow-x: visible;
+  padding: 2px 0 8px 20px;
+  scrollbar-width: none;
+}
+.st-tabs-in::-webkit-scrollbar {
+  display: none;
+}
+.st-tab {
+  --tc: var(--yellow);
+  --ti: #3b2c22;
+  position: relative;
+  border: 0;
+  height: 34px;
+  min-width: 96px;
+  max-width: 172px;
+  padding: 0 16px 0 24px;
+  margin-right: -2px;
+  background: var(--tc);
+  color: var(--ti);
+  font: 700 12px/34px var(--font-ui);
+  letter-spacing: 0.7px;
+  text-align: left;
+  /* ribbon end with a V notch, like the bookmark at the top of the page */
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 13px 50%);
+  filter: drop-shadow(0 2px 3px rgba(60, 40, 20, 0.16)) saturate(0.82) brightness(0.97);
+  transform: translateX(10px);
+  transition: transform 0.25s var(--spring), filter 0.2s, min-width 0.25s var(--spring);
+}
+.st-tab span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-tab:hover {
+  transform: translateX(2px);
+  filter: drop-shadow(0 3px 5px rgba(60, 40, 20, 0.22));
+}
+.st-tab.on {
+  transform: translateX(0);
+  min-width: 124px;
+  filter: drop-shadow(0 4px 8px rgba(60, 40, 20, 0.25)) saturate(1.05);
+}
+.st-tab.on::after {
+  /* joins the active tab to the page */
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.st-tab.add {
+  --tc: var(--card-2);
+  --ti: var(--muted);
+  min-width: 52px;
+  padding: 0 12px 0 22px;
+  display: grid;
+  place-items: center;
+}
+.st-tab.add svg {
+  width: 16px;
+  height: 16px;
+}
+.doc-editor.focus .st-tabs {
+  display: none;
+}
+.st-tab-colors {
+  display: grid;
+  grid-template-columns: repeat(7, 24px);
+  gap: 7px;
+  padding: 4px 8px 8px;
+}
+.st-tab-colors button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+}
+.st-tab-colors button.none {
+  background: var(--yellow);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6);
+}
+.st-tab-colors button.on {
+  box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--text-2);
+}
+.st-tab-custom {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: conic-gradient(#e8505b, #f3b23b, #5fa36a, #5b8bd9, #8a7cc4, #e8505b);
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #fff;
+  cursor: pointer;
+}
+.st-tab-custom svg {
+  width: 12px;
+  height: 12px;
+}
+.st-tab-custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---------- page turning between chapters ---------- */
+.st-flip {
+  position: absolute;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.st-flip-page {
+  position: absolute;
+  margin: 0 !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  overflow: hidden;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+.st-flip-shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border-radius: inherit;
+}

@@ -5,7 +5,7 @@
 // text (words, dialogue share, who is on stage) is computed from the manuscript.
 import { Plugin, PluginKey, EditorState, Selection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { h, icon, showMenu, prompt, confirm, modal, toast, debounce, fileUrl, urlToDataUrl, esc } from '../ui/ui.js';
+import { h, icon, showMenu, closeMenu, prompt, confirm, modal, toast, debounce, fileUrl, urlToDataUrl, esc } from '../ui/ui.js';
 
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const fmtN = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -24,6 +24,7 @@ export const STATUS = [
 ];
 const statusOf = (id) => STATUS.find((s) => s.id === id) || STATUS[1];
 const CARD_COLORS = ['#e8505b', '#f2763a', '#f3b23b', '#5fa36a', '#2e8b8b', '#5b8bd9', '#8a7cc4', '#c4569a'];
+const TAB_COLORS = ['#f6d77a', '#f2763a', '#e8505b', '#f29bb6', '#c4569a', '#8a7cc4', '#5b8bd9', '#2e8b8b', '#5fa36a', '#a3c45a', '#8a6a52', '#4a3b30'];
 const NOTE_COLORS = ['#f3b23b', '#e8505b', '#5fa36a', '#5b8bd9', '#8a7cc4'];
 const ROLES = ['Protagonista', 'Antagonista', 'Coadjuvante', 'Mentor', 'Interesse amoroso', 'Figurante', 'Outro'];
 
@@ -307,6 +308,9 @@ export class StoryMode {
     this.rail = h('nav.st-rail');
     this.mention = h('div.st-mention');
     ed.body.append(this.left, this.board, this.drawer, this.rail);
+    // chapter tabs sticking out of the page's left edge
+    this.tabs = h('nav.st-tabs', { 'aria-label': 'Capítulos' });
+    ed.paper.prepend(this.tabs);
     document.body.append(this.mention);
     const tool = (id, ico, title, fn) => h('button.st-tool', { dataset: { id }, title, onclick: fn }, icon(ico));
     this.rail.append(
@@ -362,8 +366,109 @@ export class StoryMode {
       b.classList.toggle('on', (id === 'left' && this.leftOpen) || (id === 'board' && this.view === 'board') || id === this.drawerTab || (id === 'focus' && document.body.classList.contains('st-focus')));
     });
     this.renderLeft();
+    this.renderTabs();
     if (this.view === 'board') this.renderBoard();
     this.renderDrawer();
+  }
+
+  // ---------- chapter tabs on the page edge ----------
+  renderTabs() {
+    const ink = (c) => {
+      if (!c) return '#3b2c22';
+      const n = parseInt(c.slice(1), 16);
+      const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+      return lum > 0.62 ? '#3b2c22' : '#fff';
+    };
+    const cur = this.data.current;
+    this.tabs.replaceChildren(
+      h(
+        'div.st-tabs-in',
+        {},
+        this.data.chapters.map((ch, i) =>
+          h(
+            'button.st-tab',
+            {
+              class: ch.id === cur ? 'on' : '',
+              title: `${i + 1}. ${ch.title} · clique com o botão direito para mudar a cor`,
+              style: { '--tc': ch.color || 'var(--yellow)', '--ti': ink(ch.color) },
+              onclick: () => this.openChapter(ch.id),
+              oncontextmenu: (e) => (e.preventDefault(), this.tabMenu(ch, { x: e.clientX, y: e.clientY })),
+            },
+            h('span', {}, ch.title.toUpperCase()),
+          ),
+        ),
+        h('button.st-tab.add', { title: 'Novo capítulo', onclick: () => this.addChapter(this.data.chapters.at(-1)) }, icon('Plus')),
+      ),
+    );
+  }
+  tabMenu(ch, at) {
+    const pick = (c) => {
+      ch.color = c;
+      closeMenu();
+      this.dirty();
+      this.render();
+    };
+    const sw = h(
+      'div.st-tab-colors',
+      {},
+      h('button.none', { title: 'Amarelo padrão', class: ch.color ? '' : 'on', onclick: () => pick(null) }),
+      TAB_COLORS.map((c) => h('button', { title: c, class: ch.color === c ? 'on' : '', style: { background: c }, onclick: () => pick(c) })),
+    );
+    const custom = h('input', { type: 'color', value: ch.color || '#f3b23b', title: 'Outra cor' });
+    custom.addEventListener('change', () => pick(custom.value));
+    sw.append(h('label.st-tab-custom', { title: 'Outra cor' }, icon('Pipette'), custom));
+    showMenu(at, [
+      { header: `Cor da etiqueta · ${ch.title}` },
+      { el: sw },
+      { sep: true },
+      { label: 'Abrir', icon: 'BookOpen', onClick: () => this.openChapter(ch.id) },
+      { label: 'Renomear…', icon: 'Type', onClick: () => this.renameChapter(ch) },
+      { label: 'Ficha do capítulo', icon: 'IdCard', onClick: () => (this.openChapter(ch.id, { focus: false }), (this.drawerTab = 'chapter'), this.render()) },
+    ]);
+  }
+
+  /** Turns the page: a picture of the old page flips away, revealing the new chapter. */
+  flipFrom(fromIndex, toIndex) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || this.view !== 'text' || this.ed.mode !== 'visual') return () => {};
+    const scroll = this.ed.scroll;
+    const paper = this.ed.paper;
+    const forward = toIndex > fromIndex;
+    const stage = h('div.st-flip');
+    stage.style.left = scroll.offsetLeft + 'px';
+    stage.style.width = scroll.clientWidth + 'px';
+    stage.style.top = scroll.offsetTop + 'px';
+    stage.style.height = scroll.clientHeight + 'px';
+    const page = paper.cloneNode(true);
+    page.querySelector('.st-tabs')?.remove();
+    page.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
+    page.classList.add('st-flip-page');
+    page.style.width = paper.offsetWidth + 'px';
+    page.style.height = Math.min(paper.offsetHeight, scroll.scrollTop + scroll.clientHeight - paper.offsetTop + 40) + 'px';
+    page.style.left = paper.offsetLeft + 'px';
+    page.style.top = paper.offsetTop - scroll.scrollTop + 'px';
+    page.style.transformOrigin = forward ? 'left center' : 'right center';
+    const shade = h('i.st-flip-shade', { style: { background: forward ? 'linear-gradient(90deg, transparent 40%, rgba(60,40,20,.28))' : 'linear-gradient(270deg, transparent 40%, rgba(60,40,20,.28))' } });
+    page.append(shade);
+    stage.append(page);
+    this.ed.body.append(stage);
+    // run once the new chapter is in place underneath
+    return () => {
+      const dir = forward ? -1 : 1;
+      const anim = page.animate(
+        [
+          { transform: 'perspective(2200px) rotateY(0deg)', boxShadow: '0 10px 30px rgba(0,0,0,.08)' },
+          { transform: `perspective(2200px) rotateY(${dir * 70}deg) skewY(${dir * -2}deg)`, boxShadow: `${dir * -30}px 20px 60px rgba(0,0,0,.25)`, offset: 0.6 },
+          { transform: `perspective(2200px) rotateY(${dir * 96}deg)`, boxShadow: '0 0 0 rgba(0,0,0,0)', opacity: 0.2 },
+        ],
+        { duration: 620, easing: 'cubic-bezier(.45,.05,.35,1)' },
+      );
+      shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 620, easing: 'ease-in' });
+      paper.animate([{ transform: `translateX(${forward ? 14 : -14}px)`, filter: 'brightness(.94)' }, { transform: 'none', filter: 'none' }], { duration: 620, easing: 'ease-out' });
+      const done = () => stage.remove();
+      anim.onfinish = done;
+      anim.oncancel = done;
+      setTimeout(done, 1200);
+    };
   }
 
   toggleLeft() {
@@ -444,8 +549,11 @@ export class StoryMode {
   openChapter(id, { find = null, focus = true } = {}) {
     if (id !== this.data.current) {
       this.syncCurrent();
+      const list = this.data.chapters;
+      const play = this.flipFrom(list.findIndex((c) => c.id === this.data.current), list.findIndex((c) => c.id === id));
       this.data.current = id;
       this.loadIntoEditor(this.cur().html);
+      play();
     }
     if (this.view !== 'text') this.view = 'text';
     if (this.ed.mode === 'read') this.ed.setMode('visual');
