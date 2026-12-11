@@ -406,6 +406,26 @@ function registerIpc() {
     }
     return true;
   });
+  // Opens the system print dialog (printer, copies, pages) for the document.
+  ipcMain.handle('export:print', async (e, html) => {
+    const token = `${Date.now()}.html`;
+    exportPages.set(token, html);
+    const parent = BrowserWindow.fromWebContents(e.sender) || undefined;
+    const w = new BrowserWindow({ show: false, parent, webPreferences: { sandbox: true } });
+    try {
+      await w.loadURL(`app://inkshelf/__export/${token}`);
+      await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
+      await new Promise((r) => setTimeout(r, 400));
+      return await new Promise((resolve) =>
+        w.webContents.print({ silent: false, printBackground: true }, (ok, reason) =>
+          resolve(ok ? 'printed' : /cancel/i.test(reason || '') ? 'cancelled' : 'failed: ' + reason),
+        ),
+      );
+    } finally {
+      w.destroy();
+      exportPages.delete(token);
+    }
+  });
   ipcMain.handle('export:docx', async (_e, html, outPath, title) => {
     const mod = await import('@turbodocx/html-to-docx');
     const HTMLtoDOCX = mod.default || mod;

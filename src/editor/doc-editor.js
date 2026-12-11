@@ -681,7 +681,7 @@ export class DocEditor {
       this.path ? { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(this.path) } : null,
       this.path ? { label: 'Recarregar do disco', icon: 'RefreshCw', onClick: () => this.reload() } : null,
       { sep: true },
-      { label: 'Imprimir / PDF rápido', icon: 'Printer', hint: 'Ctrl+P', onClick: () => this.exportAs('pdf') },
+      { label: 'Imprimir…', icon: 'Printer', hint: 'Ctrl+P', onClick: () => this.print() },
     ]);
   }
 
@@ -1002,7 +1002,7 @@ export class DocEditor {
     else if (k === 'f') (stop(), this.toggleFind(true));
     else if (k === 'h') (stop(), this.toggleFind(true), setTimeout(() => this.replInput.focus(), 20));
     else if (k === 'k' && this.mode === 'visual') (stop(), this.editLink());
-    else if (k === 'p') (stop(), this.exportAs('pdf'));
+    else if (k === 'p') (stop(), this.print());
   }
 
   // ---------------- saving ----------------
@@ -1257,6 +1257,24 @@ export class DocEditor {
       .hljs-keyword,.hljs-built_in{color:#f29bb6}.hljs-string{color:#8fd18f}.hljs-number,.hljs-literal{color:#f7d84a}.hljs-comment{color:#a08f80;font-style:italic}.hljs-title,.hljs-function{color:#8cc1f0}
       @page{margin:18mm}
     </style></head><body><article class="doc">${html}</article></body></html>`;
+  }
+
+  /** Prints through the system dialog, where the printer is chosen. */
+  async print() {
+    if (this.mode === 'source') this.setMode('visual');
+    if (this.printing) return;
+    this.printing = true;
+    try {
+      toast('Abrindo a impressão…', 'info', 1500);
+      const r = await window.shelf.exporter.print(this.standaloneHtml(this.exportHtml(), { withFonts: true }));
+      if (r === 'printed') toast('Enviado para a impressora');
+      else if (r !== 'cancelled') toast('Não foi possível imprimir: ' + String(r).replace(/^failed: /, ''), 'err', 5000);
+    } catch (e) {
+      console.error(e);
+      toast('Não foi possível imprimir: ' + (e?.message || e), 'err', 5000);
+    } finally {
+      this.printing = false;
+    }
   }
 
   async exportAs(kind) {

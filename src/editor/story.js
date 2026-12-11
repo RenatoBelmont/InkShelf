@@ -689,6 +689,7 @@ export class StoryMode {
           { label: 'Markdown (.md)', icon: 'FileCode2', onClick: () => this.exportChapter(ch, 'md') },
         ],
       },
+      { label: 'Imprimir este capítulo…', icon: 'Printer', onClick: () => this.exportChapter(ch, 'print') },
       { sep: true },
       { label: 'Mover para a lixeira', icon: 'Trash2', danger: true, onClick: () => this.trashChapter(ch) },
     ]);
@@ -697,7 +698,7 @@ export class StoryMode {
     const body = this.htmlOf(ch);
     this.ed.exportOverride = { html: /^\s*<h1[\s>]/i.test(body) ? body : `<h1>${esc(ch.title)}</h1>${body}`, name: ch.title };
     try {
-      await this.ed.exportAs(kind);
+      await (kind === 'print' ? this.ed.print() : this.ed.exportAs(kind));
     } finally {
       this.ed.exportOverride = null;
     }
