@@ -331,6 +331,7 @@ function setupKeys() {
     else if (k === 'o') (e.preventDefault(), actions.openDialog());
     else if (k === 'w') (e.preventDefault(), active && closeTab(active));
     else if (k === ',') (e.preventDefault(), actions.openSettings());
+    else if (k === 'p' && active?.inst?.printDialog) (e.preventDefault(), active.inst.printDialog());
     else if (k === 'tab') {
       e.preventDefault();
       const i = tabs.indexOf(active);

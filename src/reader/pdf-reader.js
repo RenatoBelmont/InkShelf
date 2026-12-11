@@ -199,7 +199,7 @@ export class PdfReader extends ReaderBase {
       } catch { /* ignore */ }
       this.flip = null;
     }
-    this.stage.onscroll = null;
+    if (this.stage) this.stage.onscroll = null;
     for (const v of this.views.values()) v.release();
     this.views.clear();
   }
@@ -646,6 +646,51 @@ export class PdfReader extends ReaderBase {
     }
     setTimeout(() => v.textEl.querySelectorAll('.search-hit').forEach((s) => s.classList.remove('search-hit')), 4000);
     this.pendingMark = null;
+  }
+
+  // ---------- printing ----------
+  printScopes() {
+    return [
+      { id: 'all', label: 'Documento inteiro', hint: `${this.n} ${this.n === 1 ? 'página' : 'páginas'}` },
+      { id: 'current', label: 'Página atual', hint: `Página ${this.current}` },
+      { id: 'range', label: 'Páginas específicas' },
+    ];
+  }
+  /** Renders the chosen pages to images, one per printed sheet, at the PDF's own page size. */
+  async printHtml(scope, progress) {
+    const nums = scope.id === 'all' ? Array.from({ length: this.n }, (_, i) => i + 1) : scope.id === 'current' ? [this.current] : this.parseRange(scope.range, this.n);
+    if (!nums.length) {
+      toast('Indique as páginas, por exemplo: 1-5, 8', 'err', 3600);
+      return null;
+    }
+    const dpi = nums.length > 200 ? 110 : 150;
+    const imgs = [];
+    let size = null;
+    for (const [k, n] of nums.entries()) {
+      progress?.(k + 1, nums.length);
+      const page = await this.pdf.getPage(n);
+      const vp1 = page.getViewport({ scale: 1 });
+      size ||= { w: vp1.width, h: vp1.height };
+      const vp = page.getViewport({ scale: dpi / 72 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(vp.width);
+      canvas.height = Math.ceil(vp.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+      imgs.push(`<div class="pg"><img src="${canvas.toDataURL('image/jpeg', 0.9)}"></div>`);
+      canvas.width = canvas.height = 0;
+      page.cleanup();
+    }
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      @page { size: ${size.w}pt ${size.h}pt; margin: 0 }
+      html, body { margin: 0; padding: 0; background: #fff }
+      .pg { width: ${size.w}pt; height: ${size.h}pt; display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page }
+      .pg:last-child { break-after: auto }
+      .pg img { max-width: 100%; max-height: 100%; display: block }
+    </style></head><body>${imgs.join('')}</body></html>`;
+    return { html, opts: { noMargins: true } };
   }
 
   destroy() {

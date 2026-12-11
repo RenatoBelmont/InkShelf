@@ -326,6 +326,7 @@ export function toast(msg, type = 'ok', ms = 2600) {
     t.classList.add('out');
     setTimeout(() => t.remove(), 300);
   }, ms);
+  return t;
 }
 
 export function hashStr(s) {

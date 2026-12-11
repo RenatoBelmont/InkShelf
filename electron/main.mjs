@@ -407,7 +407,7 @@ function registerIpc() {
     return true;
   });
   // Opens the system print dialog (printer, copies, pages) for the document.
-  ipcMain.handle('export:print', async (e, html) => {
+  ipcMain.handle('export:print', async (e, html, opts = {}) => {
     const token = `${Date.now()}.html`;
     exportPages.set(token, html);
     const parent = BrowserWindow.fromWebContents(e.sender) || undefined;
@@ -417,7 +417,7 @@ function registerIpc() {
       await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
       await new Promise((r) => setTimeout(r, 400));
       return await new Promise((resolve) =>
-        w.webContents.print({ silent: false, printBackground: true }, (ok, reason) =>
+        w.webContents.print({ silent: false, printBackground: true, ...(opts.noMargins ? { margins: { marginType: 'none' } } : {}) }, (ok, reason) =>
           resolve(ok ? 'printed' : /cancel/i.test(reason || '') ? 'cancelled' : 'failed: ' + reason),
         ),
       );

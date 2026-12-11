@@ -1,4 +1,4 @@
-import { h, icon, showMenu, popover, closeMenu, prompt, toast, debounce, fileUrl, esc } from '../ui/ui.js';
+import { h, icon, showMenu, popover, closeMenu, prompt, toast, debounce, fileUrl, esc, modal } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { displayTitle, TYPE_LABEL } from '../hub/books.js';
 
@@ -75,6 +75,7 @@ export class ReaderBase {
       h('div.r-search', { onclick: () => this.openSide('search') }, icon('Search'), h('span', {}, 'Buscar no texto, sumário ou notas')),
       h('div.r-spacer'),
       h('div.r-card', {}, this.modeSeg, h('i.r-card-sep'), h('div.r-zoom', {}, h('button.r-btn.sm', { title: 'Diminuir (Ctrl -)', onclick: () => this.zoom(-1) }, icon('Minus')), this.zoomLabel, h('button.r-btn.sm', { title: 'Aumentar (Ctrl +)', onclick: () => this.zoom(1) }, icon('Plus'))), h('i.r-card-sep'), this.themeSeg),
+      h('button.r-btn', { title: 'Imprimir (Ctrl+P)', onclick: () => this.printDialog() }, icon('Printer')),
       this.bmBtn,
     );
 
@@ -237,6 +238,9 @@ export class ReaderBase {
     } else if (e.ctrlKey && k === '-') {
       e.preventDefault();
       this.zoom(-1);
+    } else if (e.ctrlKey && k.toLowerCase() === 'p') {
+      e.preventDefault();
+      this.printDialog();
     } else if (e.ctrlKey && k.toLowerCase() === 'f') {
       e.preventDefault();
       this.openSide('search');
@@ -247,6 +251,67 @@ export class ReaderBase {
     } else if (k.toLowerCase() === 't' && !e.ctrlKey) {
       this.setTool('select');
     }
+  }
+
+  /**
+   * Asks what to print (whole book, current page or chapter, a page range),
+   * then hands the pages to the system print dialog. Readers implement
+   * printScopes() and printHtml(scope, onProgress).
+   */
+  async printDialog() {
+    if (this.printing || this.printAsking) return;
+    const scopes = this.printScopes?.() || [];
+    if (!scopes.length) return;
+    let pick = scopes[0].id;
+    const range = h('input.input', { placeholder: 'Ex.: 1-5, 8, 11-13', style: { marginTop: '8px' }, oninput: () => setPick('range') });
+    const rows = scopes.map((sc) =>
+      h(
+        'label.print-opt',
+        { dataset: { id: sc.id }, onclick: () => setPick(sc.id) },
+        h('input', { type: 'radio', name: 'print-scope', checked: sc.id === pick }),
+        h('span', {}, h('b', {}, sc.label), sc.hint ? h('small', {}, sc.hint) : null),
+      ),
+    );
+    const setPick = (id) => {
+      pick = id;
+      rows.forEach((r) => (r.querySelector('input').checked = r.dataset.id === id));
+    };
+    const body = h('div.print-opts', {}, rows, scopes.some((sc) => sc.id === 'range') ? range : null, h('p.print-note', {}, 'Em seguida abre a janela de impressão do sistema, onde você escolhe a impressora e o número de cópias.'));
+    this.printAsking = true;
+    const ok = await modal({ title: 'Imprimir', icon: 'Printer', body, actions: [{ label: 'Cancelar', value: null }, { label: 'Continuar', primary: true, value: 'ok', icon: 'Printer' }] });
+    this.printAsking = false;
+    if (ok !== 'ok') return;
+    const scope = { id: pick, range: range.value };
+    this.printing = true;
+    const note = toast('Preparando a impressão…', 'info', 60000);
+    try {
+      const doc = await this.printHtml(scope, (done, total) => note && (note.lastChild.textContent = `Preparando a impressão… ${done} de ${total}`));
+      if (!doc) return;
+      note?.remove?.();
+      const r = await window.shelf.exporter.print(doc.html, doc.opts || {});
+      if (r === 'printed') toast('Enviado para a impressora');
+      else if (r !== 'cancelled') toast('Não foi possível imprimir: ' + String(r).replace(/^failed: /, ''), 'err', 5000);
+    } catch (e) {
+      console.error(e);
+      toast('Não foi possível imprimir: ' + (e?.message || e), 'err', 5000);
+    } finally {
+      note?.remove?.();
+      this.printing = false;
+    }
+  }
+
+  /** "1-5, 8" → [1,2,3,4,5,8], kept within 1..max. */
+  parseRange(text, max) {
+    const out = new Set();
+    for (const part of String(text || '').split(/[,;\s]+/)) {
+      const m = part.match(/^(\d+)(?:-(\d+))?$/);
+      if (!m) continue;
+      let a = +m[1];
+      let b = m[2] ? +m[2] : a;
+      if (a > b) [a, b] = [b, a];
+      for (let i = Math.max(1, a); i <= Math.min(max, b); i++) out.add(i);
+    }
+    return [...out].sort((x, y) => x - y);
   }
 
   setTool(t) {

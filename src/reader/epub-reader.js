@@ -240,6 +240,7 @@ export class EpubReader extends ReaderBase {
     const start = loc.start;
     const chapter = this.chapterOf(start.href);
     this.chapter = chapter;
+    this.curSection = start.index;
     let frac = 0;
     if (this.locationsReady) frac = this.book.locations.percentageFromCfi(start.cfi) || 0;
     else frac = start.percentage || 0;
@@ -403,6 +404,71 @@ export class EpubReader extends ReaderBase {
         setTimeout(() => this.rendition.annotations.remove(hit.cfi, 'highlight'), 3000);
       } catch { /* ignore */ }
     });
+  }
+
+  // ---------- printing ----------
+  printScopes() {
+    return [
+      { id: 'all', label: 'Livro inteiro' },
+      { id: 'current', label: 'Capítulo atual', hint: this.chapter || '' },
+    ];
+  }
+  /** Rebuilds the chosen chapters as one printable page, with images inlined. */
+  async printHtml(scope, progress) {
+    const items = this.book.spine.spineItems.filter((it) => it.linear !== false && it.linear !== 'no');
+    const cur = this.book.spine.get(this.curSection ?? 0);
+    const list = scope.id === 'current' && cur ? [cur] : items;
+    const parts = [];
+    for (const [k, item] of list.entries()) {
+      progress?.(k + 1, list.length);
+      try {
+        await item.load(this.book.load.bind(this.book));
+        const body = item.document?.body;
+        if (!body) continue;
+        const el = document.importNode(body, true);
+        el.querySelectorAll('script, style, link, iframe, object, embed').forEach((x) => x.remove());
+        el.querySelectorAll('*').forEach((x) => {
+          for (const a of [...x.attributes]) if (/^on/i.test(a.name) || a.name === 'style') x.removeAttribute(a.name);
+        });
+        const media = [...el.querySelectorAll('img[src], image')];
+        for (const m of media) {
+          const attr = m.tagName.toLowerCase() === 'img' ? 'src' : m.hasAttribute('href') ? 'href' : 'xlink:href';
+          const src = m.getAttribute(attr);
+          if (!src || /^(data|https?):/i.test(src)) continue;
+          try {
+            const p = decodeURIComponent(new URL(src, 'http://book' + encodeURI(item.url || '/' + item.href)).pathname);
+            const data = await this.book.archive?.getBase64(encodeURI(p));
+            if (data) m.setAttribute(attr, data);
+            else m.remove();
+          } catch {
+            m.remove();
+          }
+        }
+        el.querySelectorAll('a[href]').forEach((a) => a.removeAttribute('href'));
+        parts.push(`<section class="ch">${el.innerHTML}</section>`);
+        item.unload();
+      } catch (e) {
+        console.warn('print section', item.href, e);
+      }
+    }
+    if (!parts.length) {
+      toast('Não foi possível ler o conteúdo deste livro para imprimir.', 'err', 4000);
+      return null;
+    }
+    const title = String(this.title || '').replace(/[<>&]/g, '');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
+      @page { size: A4; margin: 20mm 18mm }
+      body { font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.55; color: #111; margin: 0 }
+      .ch { break-before: page }
+      .ch:first-child { break-before: auto }
+      h1, h2, h3, h4 { line-height: 1.25; break-after: avoid }
+      p { margin: 0 0 0.6em; orphans: 2; widows: 2 }
+      img, svg { max-width: 100%; height: auto; break-inside: avoid }
+      a { color: inherit; text-decoration: none }
+      table { border-collapse: collapse; max-width: 100% }
+      pre { white-space: pre-wrap }
+    </style></head><body>${parts.join('')}</body></html>`;
+    return { html };
   }
 
   destroy() {
