@@ -1,5 +1,5 @@
 import ePub from 'epubjs';
-import { h, icon, debounce, toast, showMenu } from '../ui/ui.js';
+import { h, icon, debounce, toast, showMenu, esc } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { ReaderBase } from './reader-base.js';
 
@@ -413,39 +413,109 @@ export class EpubReader extends ReaderBase {
       { id: 'current', label: 'Capítulo atual', hint: this.chapter || '' },
     ];
   }
-  /** Rebuilds the chosen chapters as one printable page, with images inlined. */
+  /** Resolves a path inside the book (relative to `base`) to a data: URL, or null. */
+  async archiveData(src, base) {
+    if (!src || /^(data|https?|blob):/i.test(src) || src.startsWith('#')) return null;
+    try {
+      const p = decodeURIComponent(new URL(src, 'http://book' + encodeURI(base)).pathname);
+      return (await this.book.archive?.getBase64(encodeURI(p))) || null;
+    } catch {
+      return null;
+    }
+  }
+  /** Archive path of a file referenced from `base`. */
+  archivePath(src, base) {
+    return decodeURIComponent(new URL(src, 'http://book' + encodeURI(base)).pathname);
+  }
+  /**
+   * One of the book's stylesheets, ready for the print page: @imports pulled in,
+   * fonts and images in url() embedded, and rules for html/body redirected to
+   * each chapter's wrapper (all chapters share one page when printed).
+   */
+  async printCss(text, base, seen) {
+    let css = String(text || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    // @import "x.css";  /  @import url(x.css);
+    const imports = [];
+    css = css.replace(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?[^;]*;/gi, (_m, href) => (imports.push(href), ''));
+    let out = '';
+    for (const href of imports) {
+      const path = this.archivePath(href, base);
+      if (seen.has(path)) continue;
+      seen.add(path);
+      const t = await this.book.archive?.getText(encodeURI(path)).catch(() => null);
+      if (t) out += await this.printCss(t, path, seen);
+    }
+    // embed url(...) references (fonts, backgrounds, list images)
+    const urls = [...new Set([...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)].map((m) => m[1]))];
+    const found = new Map();
+    for (const u of urls) found.set(u, await this.archiveData(u, base));
+    css = css.replace(/url\(\s*["']?([^"')]+)["']?\s*\)/gi, (m, u) => (found.get(u) ? `url("${found.get(u)}")` : m));
+    // body/html selectors -> the chapter wrapper; parsed by the browser so declarations stay intact
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      const fix = (rules) => {
+        for (const r of rules) {
+          if (r.selectorText) r.selectorText = r.selectorText.replace(/(^|[\s,>+~(])(html|body)(?=$|[\s.#:[>+~,)])/gi, (_m, pre, tag) => pre + (tag.toLowerCase() === 'body' ? '.ch' : '.ch-root'));
+          if (r.cssRules && !(r instanceof CSSFontFaceRule)) fix(r.cssRules);
+        }
+      };
+      fix(sheet.cssRules);
+      out += [...sheet.cssRules].map((r) => r.cssText).join('\n');
+    } catch {
+      out += css;
+    }
+    return out + '\n';
+  }
+
+  /** Rebuilds the chosen chapters as one printable page, keeping the book's own styles. */
   async printHtml(scope, progress) {
     const items = this.book.spine.spineItems.filter((it) => it.linear !== false && it.linear !== 'no');
     const cur = this.book.spine.get(this.curSection ?? 0);
     const list = scope.id === 'current' && cur ? [cur] : items;
     const parts = [];
+    const sheets = [];
+    const seen = new Set();
     for (const [k, item] of list.entries()) {
       progress?.(k + 1, list.length);
       try {
         await item.load(this.book.load.bind(this.book));
-        const body = item.document?.body;
+        const doc = item.document;
+        const body = doc?.body || doc?.querySelector('body');
         if (!body) continue;
+        const base = item.url || '/' + item.href;
+        // the chapter's stylesheets, in document order
+        for (const node of doc.querySelectorAll('link[rel~="stylesheet"][href], style')) {
+          if (node.tagName.toLowerCase() === 'style') {
+            const t = node.textContent;
+            const key = 'inline:' + t;
+            if (!seen.has(key)) (seen.add(key), sheets.push(await this.printCss(t, base, seen)));
+            continue;
+          }
+          const path = this.archivePath(node.getAttribute('href'), base);
+          if (seen.has(path)) continue;
+          seen.add(path);
+          const t = await this.book.archive?.getText(encodeURI(path)).catch(() => null);
+          if (t) sheets.push(await this.printCss(t, path, seen));
+        }
         const el = document.importNode(body, true);
         el.querySelectorAll('script, style, link, iframe, object, embed').forEach((x) => x.remove());
         el.querySelectorAll('*').forEach((x) => {
-          for (const a of [...x.attributes]) if (/^on/i.test(a.name) || a.name === 'style') x.removeAttribute(a.name);
+          for (const a of [...x.attributes]) if (/^on/i.test(a.name)) x.removeAttribute(a.name);
         });
-        const media = [...el.querySelectorAll('img[src], image')];
-        for (const m of media) {
+        for (const m of el.querySelectorAll('img[src], image')) {
           const attr = m.tagName.toLowerCase() === 'img' ? 'src' : m.hasAttribute('href') ? 'href' : 'xlink:href';
           const src = m.getAttribute(attr);
           if (!src || /^(data|https?):/i.test(src)) continue;
-          try {
-            const p = decodeURIComponent(new URL(src, 'http://book' + encodeURI(item.url || '/' + item.href)).pathname);
-            const data = await this.book.archive?.getBase64(encodeURI(p));
-            if (data) m.setAttribute(attr, data);
-            else m.remove();
-          } catch {
-            m.remove();
-          }
+          const data = await this.archiveData(src, base);
+          if (data) m.setAttribute(attr, data);
+          else m.remove();
         }
         el.querySelectorAll('a[href]').forEach((a) => a.removeAttribute('href'));
-        parts.push(`<section class="ch">${el.innerHTML}</section>`);
+        const cls = ['ch', doc.documentElement.getAttribute('class') || '', body.getAttribute('class') || ''].join(' ').trim();
+        const id = body.getAttribute('id');
+        const lang = doc.documentElement.getAttribute('lang') || doc.documentElement.getAttribute('xml:lang');
+        parts.push(`<section class="${esc(cls)}"${id ? ` id="${esc(id)}"` : ''}${lang ? ` lang="${esc(lang)}"` : ''}>${el.innerHTML}</section>`);
         item.unload();
       } catch (e) {
         console.warn('print section', item.href, e);
@@ -455,18 +525,29 @@ export class EpubReader extends ReaderBase {
       toast('Não foi possível ler o conteúdo deste livro para imprimir.', 'err', 4000);
       return null;
     }
-    const title = String(this.title || '').replace(/[<>&]/g, '');
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>
+    const title = esc(String(this.title || ''));
+    const html = `<!doctype html><html class="ch-root"><head><meta charset="utf-8"><title>${title}</title>
+    <style>
+      /* fallback for books without styles: zero specificity, so the book's own CSS wins */
+      :where(html) { font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.5 }
+      :where(p) { margin: 0 0 0.6em }
+      :where(h1, h2, h3, h4) { line-height: 1.25 }
+      :where(table) { border-collapse: collapse }
+    </style>
+    <style>${sheets.join('\n')}</style>
+    <style>
+      /* paper corrections over the book's styles */
       @page { size: A4; margin: 20mm 18mm }
-      body { font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.55; color: #111; margin: 0 }
-      .ch { break-before: page }
+      html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #111 }
+      .ch { display: block !important; break-before: page; height: auto !important; min-height: 0 !important; max-height: none !important; width: auto !important; max-width: none !important;
+        overflow: visible !important; color: #111 !important; columns: auto !important; column-count: auto !important; position: static !important; background: transparent !important; transform: none !important }
       .ch:first-child { break-before: auto }
-      h1, h2, h3, h4 { line-height: 1.25; break-after: avoid }
-      p { margin: 0 0 0.6em; orphans: 2; widows: 2 }
-      img, svg { max-width: 100%; height: auto; break-inside: avoid }
-      a { color: inherit; text-decoration: none }
-      table { border-collapse: collapse; max-width: 100% }
+      h1, h2, h3, h4, h5, h6 { break-after: avoid }
+      p { orphans: 2; widows: 2 }
+      img, svg, figure { max-width: 100% !important; break-inside: avoid }
+      img { height: auto; max-height: 245mm }
       pre { white-space: pre-wrap }
+      a { text-decoration: none; color: inherit }
     </style></head><body>${parts.join('')}</body></html>`;
     return { html };
   }
