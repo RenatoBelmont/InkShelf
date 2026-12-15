@@ -587,6 +587,14 @@ svg.lucide {
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* multi-line fields: a rounded rectangle, never a pill (a pill hides text at the corners) */
+textarea.input {
+  height: auto;
+  border-radius: 14px;
+  padding: 10px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
 .input:focus {
   border-color: var(--purple);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple) 20%, transparent);

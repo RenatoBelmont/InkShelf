@@ -521,10 +521,10 @@ export class DocEditor {
   alignMenu(anchor) {
     const set = (a) => this.editor.chain().focus().setTextAlign(a).run();
     showMenu(anchor, [
-      { label: 'Esquerda', icon: 'TextAlignStart', hint: 'Ctrl+Shift+L', onClick: () => set('left') },
-      { label: 'Centro', icon: 'TextAlignCenter', hint: 'Ctrl+Shift+E', onClick: () => set('center') },
-      { label: 'Direita', icon: 'TextAlignEnd', hint: 'Ctrl+Shift+R', onClick: () => set('right') },
-      { label: 'Justificado', icon: 'TextAlignJustify', hint: 'Ctrl+Shift+J', onClick: () => set('justify') },
+      { label: 'Esquerda', icon: 'TextAlignStart', hint: 'Ctrl+L', onClick: () => set('left') },
+      { label: 'Centro', icon: 'TextAlignCenter', hint: 'Ctrl+E', onClick: () => set('center') },
+      { label: 'Direita', icon: 'TextAlignEnd', hint: 'Ctrl+R', onClick: () => set('right') },
+      { label: 'Justificado', icon: 'TextAlignJustify', hint: 'Ctrl+J', onClick: () => set('justify') },
     ]);
   }
 
@@ -532,14 +532,18 @@ export class DocEditor {
     const c = () => this.editor.chain().focus();
     showMenu(anchor, [
       { label: 'Tachado', icon: 'Strikethrough', hint: 'Ctrl+Shift+X', onClick: () => c().toggleStrike().run() },
-      { label: 'Código em linha', icon: 'Code', hint: 'Ctrl+E', onClick: () => c().toggleCode().run() },
-      { label: 'Sobrescrito', icon: 'Superscript', hint: 'Ctrl+.', onClick: () => c().toggleSuperscript().run() },
-      { label: 'Subscrito', icon: 'Subscript', hint: 'Ctrl+,', onClick: () => c().toggleSubscript().run() },
+      { label: 'Código em linha', icon: 'Code', onClick: () => c().toggleCode().run() },
+      { label: 'Sobrescrito', icon: 'Superscript', hint: 'Ctrl+Shift++', onClick: () => c().toggleSuperscript().run() },
+      { label: 'Subscrito', icon: 'Subscript', hint: 'Ctrl+=', onClick: () => c().toggleSubscript().run() },
       { sep: true },
       { label: 'Aumentar recuo da lista', icon: 'IndentIncrease', hint: 'Tab', onClick: () => c().sinkListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
       { label: 'Diminuir recuo da lista', icon: 'IndentDecrease', hint: 'Shift+Tab', onClick: () => c().liftListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
       { sep: true },
-      { label: 'Limpar formatação', icon: 'RemoveFormatting', onClick: () => c().unsetAllMarks().clearNodes().run() },
+      { label: 'Copiar formatação', icon: 'Paintbrush', hint: 'Ctrl+Shift+C', onClick: () => this.copyFormat() },
+      { label: 'Colar formatação', icon: 'PaintbrushVertical', hint: 'Ctrl+Shift+V', onClick: () => this.pasteFormat() },
+      { label: 'Limpar formatação', icon: 'RemoveFormatting', hint: 'Ctrl+Espaço', onClick: () => c().unsetAllMarks().clearNodes().run() },
+      { sep: true },
+      { label: 'Atalhos de teclado…', icon: 'Keyboard', onClick: () => this.shortcutsDialog() },
     ]);
   }
 
@@ -1087,6 +1091,7 @@ export class DocEditor {
   onKey(e) {
     const k = e.key.toLowerCase();
     if (!(e.ctrlKey || e.metaKey)) {
+      if (e.key === 'F3' && e.shiftKey && this.mode === 'visual') (e.preventDefault(), e.stopPropagation(), this.changeCase());
       if (e.key === 'Escape' && this.findBar.classList.contains('on')) this.toggleFind(false);
       return;
     }
@@ -1098,6 +1103,86 @@ export class DocEditor {
     else if (k === 'k' && this.mode === 'visual') (stop(), this.editLink());
     else if (k === 'p') (stop(), this.print());
     else if (e.key === 'Enter' && this.mode === 'visual') (stop(), this.insertBreak('pageBreak'));
+    else if (this.mode === 'visual' && !e.altKey && this.wordKey(e, k)) stop();
+  }
+
+  /** Word's formatting shortcuts; returns true when the key was handled. */
+  wordKey(e, k) {
+    const c = () => this.editor.chain().focus();
+    const code = e.code;
+    const cur = () => parseInt(this.editor.getAttributes('textStyle').fontSize, 10) || this.baseSize();
+    if (e.shiftKey && (e.key === '>' || code === 'Period')) this.stepSize(1);
+    else if (e.shiftKey && (e.key === '<' || code === 'Comma')) this.stepSize(-1);
+    else if (!e.shiftKey && e.key === ']') this.setSize(cur() + 1);
+    else if (!e.shiftKey && e.key === '[') this.setSize(Math.max(6, cur() - 1));
+    else if (!e.shiftKey && k === 'e') c().setTextAlign('center').run();
+    else if (!e.shiftKey && k === 'l') c().setTextAlign('left').run();
+    else if (!e.shiftKey && k === 'r') c().setTextAlign('right').run();
+    else if (!e.shiftKey && k === 'j') c().setTextAlign('justify').run();
+    else if (e.key === ' ' || code === 'Space') c().unsetAllMarks().run();
+    else if (e.shiftKey && (e.key === '+' || code === 'Equal')) c().toggleSuperscript().run();
+    else if (!e.shiftKey && (e.key === '=' || code === 'Equal')) c().toggleSubscript().run();
+    else if (e.shiftKey && k === 'c') this.copyFormat();
+    else if (e.shiftKey && k === 'v') this.pasteFormat();
+    else if (e.shiftKey && k === 'n') c().setParagraph().run();
+    else if (e.shiftKey && k === 'l') c().toggleBulletList().run();
+    else if (e.shiftKey && k === 'a') this.changeCase();
+    else if (k === 'm' && !e.shiftKey) c().sinkListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run();
+    else if (k === 'm' && e.shiftKey) c().liftListItem(this.editor.isActive('taskItem') ? 'taskItem' : 'listItem').run();
+    else return false;
+    return true;
+  }
+
+  /** Ctrl+Shift+C: remembers the marks and alignment at the cursor. */
+  copyFormat() {
+    const { state } = this.editor;
+    const { $from, empty } = state.selection;
+    const marks = empty ? state.storedMarks || $from.marks() : $from.marksAcross(state.selection.$to) || $from.marks();
+    const para = $from.parent;
+    this.formatClip = { marks: marks.map((m) => ({ type: m.type.name, attrs: { ...m.attrs } })), align: para.attrs?.textAlign ?? null };
+    toast('Formatação copiada. Selecione um texto e use Ctrl+Shift+V.');
+  }
+
+  /** Ctrl+Shift+V: applies the remembered format to the selection. */
+  pasteFormat() {
+    const f = this.formatClip;
+    if (!f) return toast('Copie uma formatação antes (Ctrl+Shift+C).');
+    let ch = this.editor.chain().focus().unsetAllMarks();
+    for (const m of f.marks) ch = ch.setMark(m.type, m.attrs);
+    if (f.align) ch = ch.setTextAlign(f.align);
+    ch.run();
+  }
+
+  /** Shift+F3 / Ctrl+Shift+A: cycles UPPER, lower and Title Case on the selection. */
+  changeCase() {
+    const { state, view } = this.editor;
+    const { from, to, empty } = state.selection;
+    if (empty) return;
+    const text = state.doc.textBetween(from, to, '\n');
+    const title = (t) => t.toLocaleLowerCase('pt-BR').replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('pt-BR'));
+    const next = text === text.toLocaleUpperCase('pt-BR') ? text.toLocaleLowerCase('pt-BR') : text === text.toLocaleLowerCase('pt-BR') ? title(text) : text.toLocaleUpperCase('pt-BR');
+    const tr = state.tr;
+    // replace text node by node so marks stay where they were
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isText) return;
+      const a = Math.max(from, pos);
+      const b = Math.min(to, pos + node.nodeSize);
+      const off = state.doc.textBetween(from, a, '\n').length;
+      const piece = next.slice(off, off + (b - a));
+      if (piece && piece !== node.text.slice(a - pos, b - pos)) tr.replaceWith(tr.mapping.map(a), tr.mapping.map(b), state.schema.text(piece, node.marks));
+    });
+    tr.setSelection(state.selection.map(tr.doc, tr.mapping));
+    view.dispatch(tr);
+  }
+
+  shortcutsDialog() {
+    const groups = [
+      ['Texto', [['Ctrl+B / Ctrl+I / Ctrl+U', 'Negrito, itálico, sublinhado'], ['Ctrl+Shift+>', 'Aumentar o tamanho da fonte'], ['Ctrl+Shift+<', 'Diminuir o tamanho da fonte'], ['Ctrl+] / Ctrl+[', 'Fonte 1 ponto maior / menor'], ['Ctrl+=', 'Subscrito'], ['Ctrl+Shift++', 'Sobrescrito'], ['Ctrl+Shift+X', 'Tachado'], ['Ctrl+Shift+A ou Shift+F3', 'MAIÚSCULAS / minúsculas / Iniciais'], ['Ctrl+Espaço', 'Limpar formatação'], ['Ctrl+Shift+C / Ctrl+Shift+V', 'Copiar / colar formatação']]],
+      ['Parágrafo', [['Ctrl+L / Ctrl+E / Ctrl+R / Ctrl+J', 'Alinhar à esquerda, centro, direita, justificar'], ['Ctrl+Alt+1, 2, 3', 'Título 1, 2, 3'], ['Ctrl+Shift+N', 'Texto normal'], ['Ctrl+Shift+L', 'Lista com marcadores'], ['Ctrl+M / Ctrl+Shift+M', 'Aumentar / diminuir recuo da lista']]],
+      ['Documento', [['Ctrl+Enter', 'Quebra de página'], ['Ctrl+K', 'Inserir link'], ['Ctrl+F / Ctrl+H', 'Localizar / substituir'], ['Ctrl+Z / Ctrl+Y', 'Desfazer / refazer'], ['Ctrl+S / Ctrl+Shift+S', 'Salvar / salvar como'], ['Ctrl+P', 'Imprimir']]],
+    ];
+    const body = h('div.kbd-list', {}, groups.map(([t, rows]) => [h('div.kbd-group', {}, t), rows.map(([k, d]) => h('div.kbd-row', {}, h('span', {}, d), h('kbd', {}, k)))]));
+    modal({ title: 'Atalhos de teclado', icon: 'Keyboard', body, actions: [{ label: 'Fechar', value: null, primary: true }] });
   }
 
   // ---------------- saving ----------------
