@@ -318,6 +318,7 @@ export class EpubReader extends ReaderBase {
       onColor: (c) => make(c),
       onNote: () => this.editNote(make()),
       onCopy: () => navigator.clipboard.writeText(text).then(() => toast('Texto copiado')),
+      text,
     });
   }
 
@@ -338,7 +339,7 @@ export class EpubReader extends ReaderBase {
         (e) => {
           this.selectionPopover(
             { left: e.clientX - 10, width: 20, bottom: e.clientY + 6 },
-            { existing: hl, onColor: (c) => this.recolor(hl, c), onNote: () => this.editNote(hl), onCopy: () => navigator.clipboard.writeText(hl.text) },
+            { existing: hl, text: hl.text, onColor: (c) => this.recolor(hl, c), onNote: () => this.editNote(hl), onCopy: () => navigator.clipboard.writeText(hl.text) },
           );
         },
         'epub-hl',

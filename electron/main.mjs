@@ -11,6 +11,7 @@ import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
 import { Voices } from './voices.mjs';
+import { define, translate } from './lookup.mjs';
 import { Reminders } from './reminders.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -416,6 +417,12 @@ async function docxPage(p) {
   let contentIndex = null;
   const cindex = () => (contentIndex ||= new ContentIndex(dataDir(), library));
   ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
+  ipcMain.handle('lookup:define', async (_e, word) => {
+    try { return { ok: true, ...(await define(word)) }; } catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  ipcMain.handle('lookup:translate', async (_e, text, opts) => {
+    try { return { ok: true, ...(await translate(text, opts)) }; } catch (err) { return { ok: false, error: String(err.message || err), code: err.code || null }; }
+  });
   ipcMain.handle('audiobook:chapters', (_e, id) => cindex().chapters(id));
   ipcMain.handle('audiobook:folder', async (_e, name) => {
     const r = await dialog.showOpenDialog(win, { title: 'Onde salvar o audiobook?', defaultPath: app.getPath('music'), properties: ['openDirectory', 'createDirectory'] });

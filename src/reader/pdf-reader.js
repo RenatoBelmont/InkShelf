@@ -545,6 +545,7 @@ export class PdfReader extends ReaderBase {
         onColor: (c) => make(c),
         onNote: () => this.editNote(make()),
         onCopy: () => navigator.clipboard.writeText(text).then(() => toast('Texto copiado')),
+        text,
       });
     }, 10);
   }
@@ -583,6 +584,7 @@ export class PdfReader extends ReaderBase {
       { left: e.clientX - 10, width: 20, bottom: e.clientY + 6 },
       {
         existing: hit,
+        text: hit.text,
         onColor: (c) => this.recolor(hit, c),
         onNote: () => this.editNote(hit),
         onCopy: () => navigator.clipboard.writeText(hit.text).then(() => toast('Texto copiado')),

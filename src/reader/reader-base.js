@@ -585,8 +585,14 @@ export class ReaderBase {
   }
 
   /** Floating toolbar shown after a selection, or when clicking an existing highlight. */
-  selectionPopover(rect, { onColor, onNote, onCopy, existing }) {
+  selectionPopover(rect, { onColor, onNote, onCopy, existing, text }) {
     const anchor = { x: rect.left + rect.width / 2 - 120, y: rect.bottom + 10 };
+    const cardAt = { x: Math.max(12, rect.left + rect.width / 2 - 190), y: rect.bottom + 10 };
+    const word = text && text.length <= 40 && text.split(/\s+/).length <= 3 && /\p{L}/u.test(text);
+    const look = (kind) => {
+      closeMenu();
+      import('./lookup.js').then((m) => (kind === 'dict' ? m.showDefinition(cardAt, text) : m.showTranslation(cardAt, text)));
+    };
     const el = h(
       'div.hl-pop',
       {},
@@ -604,6 +610,8 @@ export class ReaderBase {
       h('i.hl-sep'),
       h('button.hl-act', { title: existing ? 'Editar nota' : 'Grifar e comentar', onclick: () => (closeMenu(), onNote()) }, icon('MessageSquarePlus')),
       onCopy ? h('button.hl-act', { title: 'Copiar', onclick: () => (closeMenu(), onCopy()) }, icon('Copy')) : null,
+      word ? h('button.hl-act', { title: 'Dicionário', onclick: () => look('dict') }, icon('BookA')) : null,
+      text && text.length <= 3000 ? h('button.hl-act', { title: 'Traduzir', onclick: () => look('tr') }, icon('Languages')) : null,
       existing ? h('button.hl-act.danger', { title: 'Apagar grifo', onclick: () => (closeMenu(), this.deleteHighlight(existing)) }, icon('Trash2')) : null,
     );
     popover(anchor, el, { className: 'hl-menu' });
