@@ -3,6 +3,7 @@ import { state, on, emit, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
+import { shelfChips, shelfMenu, shelfById, shelves, inShelf, removeFromShelf, dragItem, shelfOptions } from './shelves.js';
 import { kindOf, isTransient, KINDS, BILL_LABEL, billStatus, fmtDay, fmtMoney } from '../lib/kinds.js';
 
 const isDocs = (f) => f === 'docs' || f.startsWith('docs:');
@@ -47,7 +48,7 @@ export class Hub {
     this.carouselIndex = 0;
     this.build();
     on('library', () => this.render());
-    on('settings', (_s, patch) => 'keepOpened' in (patch || {}) && this.render());
+    on('settings', (_s, patch) => ('keepOpened' in (patch || {}) || 'shelves' in (patch || {})) && this.render());
     on('hub:filter', (f) => {
       this.filter = f;
       this.pageShown = null; // opening a page again refreshes it
@@ -115,6 +116,7 @@ export class Hub {
     if (f === 'recent') items = state.items.filter((i) => !i.hidden && i.lastOpened).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 40);
     else if (f === 'fav') items = items.filter((i) => i.favorite);
     else if (f.startsWith('tag:')) items = items.filter((i) => (i.tags || []).includes(f.slice(4)));
+    else if (f.startsWith('shelf:')) items = state.items.filter((i) => !i.hidden && inShelf(i, f.slice(6)));
     else if (isDocs(f)) items = items.filter((i) => kindOf(i) === 'doc' && (f === 'docs' || i.type === f.slice(5)));
     else if (this.query) {
       /* the search box looks everywhere */
@@ -183,6 +185,7 @@ export class Hub {
             h('span.chip-count', {}, count(c)),
           ),
         ),
+        ...shelfChips(this),
       );
       return;
     }
@@ -207,6 +210,7 @@ export class Hub {
           h('span.chip-count', {}, count(c.id)),
         ),
       ),
+      ...shelfChips(this),
     );
   }
 
@@ -306,7 +310,9 @@ export class Hub {
     const items = this.filtered();
     const view = state.settings.view || 'shelf';
     const docs = isDocs(this.filter);
-    const chipLabel = docs ? 'Documentos' : this.filter.startsWith('tag:') ? `Etiqueta “${this.filter.slice(4)}”` : CHIPS.find((c) => c.id === this.filter)?.label;
+    const shelf = this.filter.startsWith('shelf:') ? shelfById(this.filter.slice(6)) : null;
+    if (this.filter.startsWith('shelf:') && !shelf) this.filter = 'all';
+    const chipLabel = shelf ? shelf.name : docs ? 'Documentos' : this.filter.startsWith('tag:') ? `Etiqueta “${this.filter.slice(4)}”` : CHIPS.find((c) => c.id === this.filter)?.label;
     const title = this.query ? `Resultados para “${this.search.value.trim()}”` : this.filter === 'all' ? 'Livros' : chipLabel;
     const sort = h(
       'select.select',
@@ -334,15 +340,16 @@ export class Hub {
     const inside = this.query
       ? h('button.btn.sm.raised.find-inside', { onclick: () => ((this.find = { q: this.search.value.trim(), all: false }), this.search.value = '', (this.query = ''), emit('hub:open-page', 'find')) }, icon('TextSearch'), `Buscar “${this.search.value.trim()}” dentro dos arquivos`)
       : null;
-    const head = h('div.section-head', {}, h('h2', {}, title, h('span.count', {}, items.length)), inside, sort, docs ? null : viewSeg);
+    const shelfBtn = shelf && !this.query ? h('button.icon-btn.sm', { title: 'Opções da estante', onclick: (e) => shelfOptions(e.currentTarget, shelf, () => ((this.filter = 'all'), this.render())) }, icon('Ellipsis')) : null;
+    const head = h('div.section-head', { class: shelf ? 'shelf-head' : '', style: shelf ? { '--c': shelf.color } : null }, h('h2', {}, shelf ? icon('LibraryBig') : null, title, h('span.count', {}, items.length)), shelfBtn, inside, sort, docs ? null : viewSeg);
     let body;
     if (!items.length) {
       body = h(
         'div.empty-shelf',
         {},
         h('div.empty-books', { html: [0, 1, 2].map((i) => miniBook(['#e8505b', '#8a7cc4', '#5fa36a'][i], '')).join('') }),
-        h('h3', {}, docs ? 'Nenhum documento por aqui' : state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
-        h('p', {}, state.items.length ? 'Tente outro filtro ou outra busca.' : 'Adicione uma pasta ou arraste arquivos para esta janela.'),
+        h('h3', {}, shelf ? 'Estante vazia' : docs ? 'Nenhum documento por aqui' : state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
+        h('p', {}, shelf ? 'Arraste livros e documentos até o nome desta estante, lá em cima, ou clique com o botão direito em um item › Estantes.' : state.items.length ? 'Tente outro filtro ou outra busca.' : 'Adicione uma pasta ou arraste arquivos para esta janela.'),
         !state.items.length ? h('div.row', {}, h('button.btn.coral', { onclick: () => this.addFolder() }, icon('FolderPlus'), 'Acompanhar pasta'), h('button.btn.raised', { onclick: () => this.importFiles() }, icon('Upload'), 'Importar arquivos')) : null,
       );
     } else if (docs) {
@@ -373,11 +380,17 @@ export class Hub {
     } else {
       body = h('div.grid', {}, items.map((it) => this.bookCard(it)));
     }
+    if (view === 'list' && !docs && items.length) [...body.children].forEach((r, i) => items[i] && dragItem(r, items[i]));
     this.shelfEl.replaceChildren(head, body);
   }
 
   /** A document is a file, not a book: icon, name, folder, date. */
   docRow(it) {
+    const row = this.docRow1(it);
+    dragItem(row, it);
+    return row;
+  }
+  docRow1(it) {
     const folder = pathUtil.dirname ? pathUtil.dirname(it.path) : it.path.replace(/[\\/][^\\/]*$/, '');
     return h(
       'div.list-row.doc-row',
@@ -406,6 +419,7 @@ export class Hub {
     });
     b.addEventListener('dblclick', () => actions.openItem(it));
     card.append(b, h('div.bc-title', {}, displayTitle(it)), h('div.bc-author', { style: { color: TYPE_COLOR[it.type] } }, displayAuthor(it)));
+    dragItem(card, it);
     return card;
   }
 
@@ -443,6 +457,8 @@ export class Hub {
       it.type === 'pdf' ? { label: 'Preencher e assinar…', icon: 'Signature', onClick: () => import('../reader/pdf-sign.js').then((m) => m.openPdfSigner(it.path, displayTitle(it))).then((out) => out && actions.openPath(out)) } : null,
       kindOf(it) !== 'bill' ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
       it.type === 'pdf' ? { label: 'Reconhecer texto (OCR)…', icon: 'ScanText', onClick: () => import('../reader/pdf-ocr.js').then((m) => m.ocrPdf(it.path, { item: it })).then((out) => out && actions.openPath(out)) } : null,
+      { label: 'Estantes', icon: 'LibraryBig', submenu: shelfMenu(it) },
+      this.filter.startsWith('shelf:') && inShelf(it, this.filter.slice(6)) ? { label: `Tirar de “${shelfById(this.filter.slice(6))?.name}”`, icon: 'X', onClick: () => removeFromShelf(it, this.filter.slice(6)) } : null,
       { label: 'Mover para…', icon: 'FolderInput', submenu: this.moveMenu(it) },
       { sep: true },
       { label: 'Editar título e autor', icon: 'Type', onClick: () => this.editMeta(it) },
