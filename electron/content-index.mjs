@@ -45,7 +45,7 @@ export class ContentIndex {
   }
 
   items() {
-    return Object.values(this.library.items).filter((i) => !i.hidden && i.type);
+    return Object.values(this.library.items).filter((i) => !i.hidden && i.type && i.type !== 'comic');
   }
 
   file(id) {

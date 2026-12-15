@@ -13,8 +13,11 @@ export const PALETTE = [
   { bg: '#5b8bd9', ink: '#f2f6ff', back: '#3f6dba' }, // sky
 ];
 
-export const TYPE_LABEL = { pdf: 'PDF', epub: 'EPUB', md: 'Markdown', txt: 'Texto', inks: 'InkShelf', word: 'Word' };
-export const TYPE_COLOR = { pdf: '#e8505b', epub: '#8a7cc4', md: '#3d5a80', txt: '#5fa36a', inks: '#f2763a', word: '#2f6fc4' };
+/** Files read page by page in a reader (not edited). */
+export const isReadable = (it) => it?.type === 'pdf' || it?.type === 'epub' || it?.type === 'comic';
+
+export const TYPE_LABEL = { pdf: 'PDF', epub: 'EPUB', comic: 'Quadrinho', md: 'Markdown', txt: 'Texto', inks: 'InkShelf', word: 'Word' };
+export const TYPE_COLOR = { pdf: '#e8505b', epub: '#8a7cc4', comic: '#e0a12b', md: '#3d5a80', txt: '#5fa36a', inks: '#f2763a', word: '#2f6fc4' };
 
 export const displayTitle = (it) => it.title || it.name;
 export const displayAuthor = (it) => it.author || TYPE_LABEL[it.type] || '';
@@ -85,7 +88,7 @@ export function bookEl(it, { size = 'md', onClick, onContext } = {}) {
   el.innerHTML = `
     <div class="book-back"></div>
     <div class="book-pages"></div>
-    <div class="book-cover">${coverSrc ? `<img src="${fileUrl(coverSrc)}" loading="lazy" decoding="async" alt="">` : it.type === 'pdf' || it.type === 'epub' ? `<div class="cover-loading">${generatedCover(it)}</div>` : generatedCover(it)}<div class="book-shine"></div></div>
+    <div class="book-cover">${coverSrc ? `<img src="${fileUrl(coverSrc)}" loading="lazy" decoding="async" alt="">` : isReadable(it) ? `<div class="cover-loading">${generatedCover(it)}</div>` : generatedCover(it)}<div class="book-shine"></div></div>
     <div class="book-ribbon"></div>
     ${it.progress > 0.005 && it.progress < 0.995 ? `<div class="book-progress"><i style="width:${Math.round(it.progress * 100)}%"></i></div>` : ''}
   `;
@@ -120,6 +123,7 @@ export const GLYPHS = {
   md: '<text x="18" y="26" font-size="10" font-weight="800" text-anchor="middle" fill="#fff" font-family="Fredoka, sans-serif">M↓</text>',
   txt: '<rect x="12" y="12" width="13" height="2.6" rx="1.3" fill="#fff"/><rect x="12" y="17" width="10" height="2.6" rx="1.3" fill="#fff" opacity=".8"/><rect x="12" y="22" width="13" height="2.6" rx="1.3" fill="#fff" opacity=".6"/>',
   inks: '<path d="M18 11s-5 6-5 9.5a5 5 0 0 0 10 0C23 17 18 11 18 11z" fill="#fff"/>',
+  comic: '<path d="M10 13h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-4 3.5V24h-4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" fill="#fff"/><circle cx="14" cy="18.5" r="1.3" fill="#e0a12b"/><circle cx="18" cy="18.5" r="1.3" fill="#e0a12b"/><circle cx="22" cy="18.5" r="1.3" fill="#e0a12b"/>',
   word: '<text x="18" y="27" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Fredoka, sans-serif">W</text>',
   fav: '<path d="M18 27s-7-4.3-7-9a4 4 0 0 1 7-2.5A4 4 0 0 1 25 18c0 4.7-7 9-7 9z" fill="#fff"/>',
   reading: '<path d="M14 15l9 5-9 5z" fill="#fff"/>',

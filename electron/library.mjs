@@ -9,11 +9,11 @@ import { classify, KIND_VERSION } from './classify.mjs';
 /** Where a file came from: added on purpose beats a watched folder beats a file just opened. */
 const SOURCE_RANK = { opened: 0, folder: 1, manual: 2 };
 
-export const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc'];
+export const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc', '.cbz', '.cbr'];
 
 export const idFor = (p) => crypto.createHash('sha1').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 16);
 
-const typeOf = (ext) => ({ '.pdf': 'pdf', '.epub': 'epub', '.md': 'md', '.markdown': 'md', '.txt': 'txt', '.inks': 'inks', '.docx': 'word', '.doc': 'word' })[ext] || null;
+const typeOf = (ext) => ({ '.pdf': 'pdf', '.epub': 'epub', '.md': 'md', '.markdown': 'md', '.txt': 'txt', '.inks': 'inks', '.docx': 'word', '.doc': 'word', '.cbz': 'comic', '.cbr': 'comic' })[ext] || null;
 
 /** Reads light metadata from text-based documents (title, first image). */
 function textMeta(file, type) {
@@ -87,7 +87,7 @@ export class Library {
   /** Text files added before the shelf told books, documents and bills apart. */
   classifyPending() {
     for (const it of Object.values(this.items)) {
-      if (it.kindVer === KIND_VERSION || it.type === 'pdf') continue;
+      if (it.kindVer === KIND_VERSION || it.type === 'pdf' || it.type === 'comic') continue;
       if (it.type === 'word') this.classifyWord(it.id);
       else if (fs.existsSync(it.path)) Object.assign(it, this.classifyText(it.path, it.type, it.size));
     }
@@ -204,14 +204,14 @@ export class Library {
       item.coverImage = prev.coverImage;
       item.excerpt = prev.excerpt;
     }
-    if (type === 'pdf' || type === 'epub') {
+    if (type === 'pdf' || type === 'epub' || type === 'comic') {
       // force a new cover when the file changed
       if (changed && prev) {
         item.cover = null;
         item.metaDone = false;
       }
     }
-    if (type === 'epub') Object.assign(item, { kindAuto: 'book', kindVer: KIND_VERSION });
+    if (type === 'epub' || type === 'comic') Object.assign(item, { kindAuto: 'book', kindVer: KIND_VERSION });
     if (unhide) item.hidden = false;
     this.items[id] = item;
     this.store.save();

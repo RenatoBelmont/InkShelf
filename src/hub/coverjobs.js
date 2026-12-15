@@ -123,6 +123,39 @@ async function epubJob(it) {
   }
 }
 
+async function comicJob(it) {
+  const info = await window.shelf.comic.info(it.path);
+  let cover = null, coverColor = null;
+  const page = info.count ? await window.shelf.comic.page(it.path, 0) : null;
+  if (page) {
+    const url = URL.createObjectURL(new Blob([page.data], { type: page.mime }));
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      // a two-page cover: keep the front (right) half
+      const wide = img.naturalWidth > img.naturalHeight * 1.1;
+      const sx = wide ? img.naturalWidth / 2 : 0;
+      const sw = wide ? img.naturalWidth / 2 : img.naturalWidth;
+      const canvas = document.createElement('canvas');
+      canvas.width = 420;
+      canvas.height = Math.round(img.naturalHeight * (420 / sw));
+      canvas.getContext('2d').drawImage(img, sx, 0, sw, img.naturalHeight, 0, 0, canvas.width, canvas.height);
+      cover = await window.shelf.library.saveCover(it.id, canvas.toDataURL('image/jpeg', 0.88));
+      coverColor = avgColor(canvas);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const m = info.meta || {};
+  await window.shelf.library.update(it.id, {
+    cover, coverColor, metaDone: true, pages: info.count,
+    ...(m.title && !it.title ? { title: m.title } : {}),
+    ...(m.author && !it.author ? { author: m.author } : {}),
+    ...(m.manga && it.manga == null ? { manga: true } : {}),
+  });
+}
+
 async function run() {
   if (running) return;
   running = true;
@@ -132,6 +165,7 @@ async function run() {
       if (it.job === 'classify') await classifyJob(it);
       else if (it.type === 'pdf') await pdfJob(it);
       else if (it.type === 'epub') await epubJob(it);
+      else if (it.type === 'comic') await comicJob(it);
     } catch (e) {
       console.warn('cover job failed', it.path, e);
       await window.shelf.library.update(it.id, it.job === 'classify' ? { kindAuto: 'doc', kindVer: KIND_VERSION } : { metaDone: true }).catch(() => {});
@@ -144,7 +178,7 @@ async function run() {
 
 export function enqueueCovers(items) {
   for (const it of items) {
-    if ((it.type === 'pdf' || it.type === 'epub') && !it.metaDone && !queued.has(it.id)) {
+    if ((it.type === 'pdf' || it.type === 'epub' || it.type === 'comic') && !it.metaDone && !queued.has(it.id)) {
       queued.add(it.id);
       queue.push(it);
     } else if (it.type === 'pdf' && it.metaDone && it.kindVer !== KIND_VERSION && !queued.has(it.id)) {

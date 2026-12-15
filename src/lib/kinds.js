@@ -16,7 +16,7 @@ export function kindOf(it) {
   if (it.kindManual) return it.kindManual;
   if (it.kindAuto) return it.kindAuto;
   // not read yet: a fair guess until it is
-  if (it.type === 'epub') return 'book';
+  if (it.type === 'epub' || it.type === 'comic') return 'book';
   if (it.type === 'pdf') return it.pages >= 100 ? 'book' : 'doc';
   return 'doc';
 }

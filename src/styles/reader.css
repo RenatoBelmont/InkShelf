@@ -1372,3 +1372,82 @@ body:has(.signer) .modal-back { z-index: 960; }
 .lk-to { padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--raised); color: var(--text); font: inherit; font-weight: 600; }
 .lk-src { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .lk-tr { font-size: 15.5px; line-height: 1.5; color: var(--text); max-height: 260px; overflow: auto; }
+
+/* ============ Comics ============ */
+.reader.comic .r-search { visibility: hidden; }
+.reader.comic .r-stage { overflow: hidden; }
+.reader.comic .r-stage.cm-pan,
+.reader.comic .r-stage[data-mode='scroll'] { overflow: auto; }
+.reader.comic .r-stage { cursor: default; }
+.reader.comic .r-stage.cm-pan,
+.reader.comic .r-stage[data-mode='scroll'] { cursor: grab; }
+.reader.comic.dragging .r-stage { cursor: grabbing; }
+.cm-spread {
+  min-width: 100%;
+  min-height: 100%;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+.cm-page {
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(40, 25, 15, 0.22);
+  filter: var(--r-filter-comic, none);
+}
+.cm-spread.two .cm-page:first-child { border-radius: 6px 0 0 6px; }
+.cm-spread.two .cm-page:last-child { border-radius: 0 6px 6px 0; }
+.cm-spread:not(.two) .cm-page { border-radius: 6px; }
+.cm-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 0 60vh;
+  width: max-content;
+  min-width: 100%;
+}
+.cm-slot {
+  background: rgba(120, 100, 80, 0.08);
+  border-radius: 4px;
+  flex: none;
+}
+.cm-slot .cm-page { width: 100%; height: 100%; box-shadow: none; border-radius: 0; }
+.reader.comic[data-rtheme='night'] { --r-stage: #15110f; }
+.reader.comic[data-rtheme='night'] .cm-page { filter: brightness(0.85); }
+.reader.comic[data-rtheme='sepia'] .cm-page { filter: sepia(0.25); }
+.cm-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 10px;
+  padding: 10px;
+}
+.cm-thumb {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background: rgba(120, 100, 80, 0.12);
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+}
+.cm-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cm-thumb span {
+  position: absolute;
+  bottom: 3px;
+  right: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.85);
+  color: #3a2c22;
+  border-radius: 6px;
+  padding: 0 5px;
+}
+.cm-thumb.on { border-color: var(--r-accent); }
+.reader.comic.manga .r-slider { direction: rtl; }

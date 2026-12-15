@@ -13,10 +13,10 @@ import { Hub } from './hub/hub.js';
 import { TYPE_COLOR } from './hub/books.js';
 import { loadGoogleInstalled } from './editor/fonts.js';
 
-const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc'];
+const SUPPORTED = ['.pdf', '.epub', '.md', '.markdown', '.txt', '.inks', '.docx', '.doc', '.cbz', '.cbr'];
 const kindOf = (p) => {
   const e = pathUtil.ext(p);
-  return e === '.pdf' ? 'pdf' : e === '.epub' ? 'epub' : e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : e === '.docx' || e === '.doc' ? 'word' : 'md';
+  return e === '.pdf' ? 'pdf' : e === '.cbz' || e === '.cbr' ? 'comic' : e === '.epub' ? 'epub' : e === '.txt' ? 'txt' : e === '.inks' ? 'inks' : e === '.docx' || e === '.doc' ? 'word' : 'md';
 };
 
 const tabs = [];
@@ -198,11 +198,14 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
   // a file opened in passing: if it is a document or a bill it stays in Recentes only
   const item = await window.shelf.library.upsert(p, 'opened');
   const kind = kindOf(p);
-  const tab = addTab(kind, { path: p, title: item?.title && (kind === 'pdf' || kind === 'epub') ? item.title : pathUtil.stem(p) });
+  const tab = addTab(kind, { path: p, title: item?.title && (kind === 'pdf' || kind === 'epub' || kind === 'comic') ? item.title : pathUtil.stem(p) });
   const opts = { path: p, item, onTitle: (t, np) => ((tab.title = t), np && (tab.path = np), renderTabEl(tab), saveSession()), onDirty: (d) => ((tab.dirty = d), renderTabEl(tab)) };
   if (kind === 'pdf') {
     const { PdfReader } = await import('./reader/pdf-reader.js');
     tab.inst = new PdfReader(tab.view, opts);
+  } else if (kind === 'comic') {
+    const { ComicReader } = await import('./reader/comic-reader.js');
+    tab.inst = new ComicReader(tab.view, opts);
   } else if (kind === 'epub') {
     const { EpubReader } = await import('./reader/epub-reader.js');
     tab.inst = new EpubReader(tab.view, opts);
@@ -312,7 +315,7 @@ function setupDrop() {
   window.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     depth++;
-    if (active?.kind === 'hub' || active?.kind === 'pdf' || active?.kind === 'epub' || active?.kind === 'settings') els.drop.classList.add('on');
+    if (active?.kind === 'hub' || active?.kind === 'pdf' || active?.kind === 'epub' || active?.kind === 'comic' || active?.kind === 'settings') els.drop.classList.add('on');
   });
   window.addEventListener('dragleave', (e) => {
     if (!hasFiles(e)) return;
@@ -327,7 +330,7 @@ function setupDrop() {
     e.preventDefault();
     const paths = [...e.dataTransfer.files].map((f) => window.shelf.file.pathFor(f)).filter((p) => p && SUPPORTED.includes(pathUtil.ext(p)));
     if (!paths.length) {
-      toast('Arraste arquivos PDF, EPUB, MD, TXT ou INKS', 'info');
+      toast('Arraste arquivos PDF, EPUB, Word, MD, TXT, INKS ou quadrinhos (CBZ/CBR)', 'info');
       return;
     }
     if (active?.kind === 'hub' && paths.length > 1) {

@@ -1,7 +1,7 @@
 import { h, icon, ic, esc, showMenu, confirm, prompt, toast, modal, fmtSize, fmtDate, pathUtil, debounce } from '../ui/ui.js';
 import { state, on, emit, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
-import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
+import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor, isReadable } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
 import { shelfChips, shelfMenu, shelfById, shelves, inShelf, removeFromShelf, dragItem, shelfOptions } from './shelves.js';
 import { kindOf, isTransient, KINDS, BILL_LABEL, billStatus, fmtDay, fmtMoney } from '../lib/kinds.js';
@@ -15,7 +15,7 @@ const DOC_CHIPS = [
   { id: 'docs:md', type: 'md', label: 'Markdown', icon: 'FileCode' },
   { id: 'docs:txt', type: 'txt', label: 'Textos', icon: 'FileText' },
 ];
-const FILE_ICON = { pdf: 'FileText', word: 'FileType', inks: 'Feather', md: 'FileCode', txt: 'FileText', epub: 'BookOpen' };
+const FILE_ICON = { pdf: 'FileText', word: 'FileType', inks: 'Feather', md: 'FileCode', txt: 'FileText', epub: 'BookOpen', comic: 'BookImage' };
 
 // full-page views inside the shelf (rail buttons), loaded on demand
 const PAGES = {
@@ -33,6 +33,7 @@ const CHIPS = [
   { id: 'recent', label: 'Recentes', color: '#5b8bd9', glyph: GLYPHS.recent },
   { id: 'pdf', label: 'PDF', color: '#e8505b', glyph: GLYPHS.pdf },
   { id: 'epub', label: 'EPUB', color: '#8a7cc4', glyph: GLYPHS.epub },
+  { id: 'comic', label: 'Quadrinhos', color: '#e0a12b', glyph: GLYPHS.comic },
   { id: 'md', label: 'Markdown', color: '#3d5a80', glyph: GLYPHS.md },
   { id: 'txt', label: 'Textos', color: '#5fa36a', glyph: GLYPHS.txt },
   { id: 'word', label: 'Word', color: '#2f6fc4', glyph: GLYPHS.word },
@@ -455,7 +456,7 @@ export class Hub {
       kindOf(it) === 'bill' && it.bill?.type !== 'comprovante' ? { label: it.paid ? 'Marcar como não paga' : 'Marcar como paga', icon: it.paid ? 'CircleDashed' : 'CircleCheck', onClick: () => window.shelf.library.update(it.id, { paid: !it.paid }) } : null,
       isTransient(it, state.settings) ? { label: `Guardar em ${KINDS[kindOf(it)].area}`, icon: 'Pin', onClick: () => window.shelf.library.update(it.id, { source: 'manual' }).then(() => toast(`Guardado em ${KINDS[kindOf(it)].area}`)) } : null,
       it.type === 'pdf' ? { label: 'Preencher e assinar…', icon: 'Signature', onClick: () => import('../reader/pdf-sign.js').then((m) => m.openPdfSigner(it.path, displayTitle(it))).then((out) => out && actions.openPath(out)) } : null,
-      kindOf(it) !== 'bill' ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
+      kindOf(it) !== 'bill' && it.type !== 'comic' ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
       it.type === 'pdf' ? { label: 'Reconhecer texto (OCR)…', icon: 'ScanText', onClick: () => import('../reader/pdf-ocr.js').then((m) => m.ocrPdf(it.path, { item: it })).then((out) => out && actions.openPath(out)) } : null,
       { label: 'Estantes', icon: 'LibraryBig', submenu: shelfMenu(it) },
       this.filter.startsWith('shelf:') && inShelf(it, this.filter.slice(6)) ? { label: `Tirar de “${shelfById(this.filter.slice(6))?.name}”`, icon: 'X', onClick: () => removeFromShelf(it, this.filter.slice(6)) } : null,
@@ -464,7 +465,7 @@ export class Hub {
       { label: 'Editar título e autor', icon: 'Type', onClick: () => this.editMeta(it) },
       { label: 'Trocar capa…', icon: 'Image', onClick: () => window.shelf.library.customCover(it.id) },
       it.customCover ? { label: 'Restaurar capa original', icon: 'RotateCcw', onClick: () => window.shelf.library.customCover(it.id, true) } : null,
-      it.type === 'pdf' || it.type === 'epub' ? { label: 'Gerar capa novamente', icon: 'RefreshCw', onClick: () => window.shelf.library.update(it.id, { metaDone: false, cover: null }) } : null,
+      isReadable(it) ? { label: 'Gerar capa novamente', icon: 'RefreshCw', onClick: () => window.shelf.library.update(it.id, { metaDone: false, cover: null }) } : null,
       it.progress > 0 ? { label: 'Marcar como não lido', icon: 'BookX', onClick: () => window.shelf.library.update(it.id, { progress: 0, position: null }) } : null,
       { sep: true },
       { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(it.path) },
@@ -547,7 +548,7 @@ export class Hub {
     }
     const prog = Math.round((it.progress || 0) * 100);
     const kind = kindOf(it);
-    const isBook = kind === 'book' && (it.type === 'pdf' || it.type === 'epub');
+    const isBook = kind === 'book' && isReadable(it);
     const notes = h('div.bubbles');
     const big = bookEl(it, { size: 'lg', onClick: () => actions.openItem(it) });
     const tags = it.tags || [];
@@ -572,7 +573,7 @@ export class Hub {
           h(
             'div.d-actions',
             {},
-            h('button.btn.coral.grow', { onclick: () => actions.openItem(it) }, icon(it.type === 'pdf' || it.type === 'epub' ? 'BookOpen' : 'PenLine'), it.type === 'pdf' || it.type === 'epub' ? (prog ? 'Continuar' : 'Ler agora') : 'Abrir'),
+            h('button.btn.coral.grow', { onclick: () => actions.openItem(it) }, icon(isReadable(it) ? 'BookOpen' : 'PenLine'), isReadable(it) ? (prog ? 'Continuar' : 'Ler agora') : 'Abrir'),
             h('button.icon-btn.raised.fav', { class: it.favorite ? 'on' : '', title: 'Favorito', onclick: () => this.toggleFav(it) }, icon('Heart')),
             h('button.icon-btn.raised', { title: 'Mais opções', onclick: (e) => this.contextMenu(it, e) }, icon('Ellipsis')),
           ),
@@ -614,7 +615,7 @@ export class Hub {
         row('Tamanho', fmtSize(it.size)),
         it.pages ? row('Páginas', String(it.pages)) : [],
         it.author ? row('Autor', it.author) : [],
-        it.type === 'pdf' || it.type === 'epub' ? row('Progresso', prog ? `${prog}% lido` : 'Ainda não aberto') : [],
+        isReadable(it) ? row('Progresso', prog ? `${prog}% lido` : 'Ainda não aberto') : [],
         row('Modificado', fmtDate(it.mtime)),
         row('Adicionado', it.addedAt ? fmtDate(it.addedAt) : '—'),
         row('Último acesso', it.lastOpened ? fmtDate(it.lastOpened) : 'nunca'),
@@ -688,7 +689,7 @@ export class Hub {
   }
 
   async showAnnotations(it) {
-    if (it.type !== 'pdf' && it.type !== 'epub') {
+    if (it.type !== 'pdf' && it.type !== 'epub' && it.type !== 'comic') {
       toast('Anotações e destaques ficam disponíveis em PDFs e EPUBs. Documentos você edita direto no editor.', 'info', 3600);
       return;
     }

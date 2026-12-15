@@ -80,7 +80,7 @@ export async function renderStats(el, hub) {
   const year = today.getFullYear();
   const finished = Object.entries(data.finished || {}).filter(([, f]) => f.date?.startsWith(String(year)));
   // books finished before the log existed still count in the shelf
-  const doneShelf = state.items.filter((i) => (i.type === 'pdf' || i.type === 'epub') && i.progress >= 0.995).length;
+  const doneShelf = state.items.filter((i) => (i.type === 'pdf' || i.type === 'epub' || i.type === 'comic') && i.progress >= 0.995).length;
 
   const W = Math.max(640, el.clientWidth || hub.main.clientWidth - 40);
   const half = Math.floor((W - 18) / 2);

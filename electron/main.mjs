@@ -222,13 +222,14 @@ function textFilters(kind) {
   if (kind === 'image') return [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
   if (kind === 'docs')
     return [
-      { name: 'Documentos suportados', extensions: ['pdf', 'epub', 'md', 'markdown', 'txt', 'inks', 'docx', 'doc'] },
+      { name: 'Documentos suportados', extensions: ['pdf', 'epub', 'md', 'markdown', 'txt', 'inks', 'docx', 'doc', 'cbz', 'cbr'] },
       { name: 'PDF', extensions: ['pdf'] },
       { name: 'EPUB', extensions: ['epub'] },
       { name: 'Markdown', extensions: ['md', 'markdown'] },
       { name: 'Texto', extensions: ['txt'] },
       { name: 'Documento InkShelf', extensions: ['inks'] },
       { name: 'Word', extensions: ['docx', 'doc'] },
+      { name: 'Quadrinhos', extensions: ['cbz', 'cbr'] },
     ];
   return [];
 }
@@ -423,6 +424,9 @@ async function docxPage(p) {
   let contentIndex = null;
   const cindex = () => (contentIndex ||= new ContentIndex(dataDir(), library));
   ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
+  ipcMain.handle('comic:info', async (_e, file) => (await import('./comic.mjs')).comicInfo(file));
+  ipcMain.handle('comic:page', async (_e, file, i) => (await import('./comic.mjs')).comicPage(file, i));
+  ipcMain.handle('comic:close', async (_e, file) => (await import('./comic.mjs')).closeComic(file));
   ipcMain.handle('lookup:define', async (_e, word) => {
     try { return { ok: true, ...(await define(word)) }; } catch (err) { return { ok: false, error: String(err.message || err) }; }
   });
