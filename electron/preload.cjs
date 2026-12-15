@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('shelf', {
   kindle: { find: invoke('kindle:find'), import: invoke('kindle:import'), update: invoke('kindle:update'), removeBook: invoke('kindle:removeBook') },
   web: { page: invoke('web:page'), image: invoke('web:image'), articlesDir: invoke('web:articlesDir') },
   ol: { search: invoke('ol:search'), details: invoke('ol:details'), cover: invoke('ol:cover') },
+  compare: { text: invoke('compare:text') },
   comic: { info: invoke('comic:info'), page: invoke('comic:page'), close: invoke('comic:close') },
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
   audiobook: { chapters: invoke('audiobook:chapters'), folder: invoke('audiobook:folder') },

@@ -439,6 +439,12 @@ async function docxPage(p) {
     if (old && old.startsWith(library.coversDir)) fs.promises.unlink(old).catch(() => {});
     return library.update(id, { customCover: file });
   });
+  ipcMain.handle('compare:text', async (_e, file) => {
+    const ext = path.extname(file).toLowerCase();
+    const type = { '.epub': 'epub', '.md': 'md', '.markdown': 'md', '.txt': 'txt', '.inks': 'inks', '.docx': 'word', '.doc': 'word' }[ext];
+    if (!type) throw new Error('formato sem texto para comparar');
+    return (await cindex().extract({ path: file, type }, { split: false })).map((s) => ({ label: s.label, text: s.text }));
+  });
   ipcMain.handle('comic:info', async (_e, file) => (await import('./comic.mjs')).comicInfo(file));
   ipcMain.handle('comic:page', async (_e, file, i) => (await import('./comic.mjs')).comicPage(file, i));
   ipcMain.handle('comic:close', async (_e, file) => (await import('./comic.mjs')).closeComic(file));

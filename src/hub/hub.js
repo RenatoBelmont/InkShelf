@@ -466,6 +466,7 @@ export class Hub {
       it.type === 'pdf' ? { label: 'Preencher e assinar…', icon: 'Signature', onClick: () => import('../reader/pdf-sign.js').then((m) => m.openPdfSigner(it.path, displayTitle(it))).then((out) => out && actions.openPath(out)) } : null,
       kindOf(it) !== 'bill' && it.type !== 'comic' ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
       it.type === 'pdf' ? { label: 'Reconhecer texto (OCR)…', icon: 'ScanText', onClick: () => import('../reader/pdf-ocr.js').then((m) => m.ocrPdf(it.path, { item: it })).then((out) => out && actions.openPath(out)) } : null,
+      ['pdf', 'word', 'md', 'txt', 'inks'].includes(it.type) ? { label: 'Comparar com outra versão…', icon: 'GitCompare', onClick: () => import('./compare.js').then((m) => m.pickCompare(it)) } : null,
       { label: 'Estantes', icon: 'LibraryBig', submenu: shelfMenu(it) },
       this.filter.startsWith('shelf:') && inShelf(it, this.filter.slice(6)) ? { label: `Tirar de “${shelfById(this.filter.slice(6))?.name}”`, icon: 'X', onClick: () => removeFromShelf(it, this.filter.slice(6)) } : null,
       { label: 'Mover para…', icon: 'FolderInput', submenu: this.moveMenu(it) },

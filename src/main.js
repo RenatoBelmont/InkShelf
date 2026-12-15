@@ -105,7 +105,7 @@ function renderTabEl(tab) {
     return;
   }
   el.replaceChildren(
-    tab.kind === 'settings' ? icon('Settings') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
+    tab.kind === 'settings' ? icon('Settings') : tab.kind === 'compare' ? icon('GitCompare') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
     h('span.tab-title', {}, tab.title),
     h('button.tab-close', { title: 'Fechar (Ctrl+W)', onclick: (e) => (e.stopPropagation(), closeTab(tab)) }, icon('X')),
   );
@@ -305,6 +305,14 @@ actions.openSettings = async () => {
 };
 
 actions.showHub = () => activate(tabs[0]);
+
+actions.openCompare = async (a, b) => {
+  const { CompareView } = await import('./hub/compare.js');
+  const tab = addTab('compare', { title: `${pathUtil.stem(a)} × ${pathUtil.stem(b)}` });
+  tab.inst = new CompareView(tab.view, { a, b });
+  activate(tab);
+  await tab.inst.load();
+};
 
 actions.toggleTheme = () => setSetting({ theme: effectiveDark() ? 'light' : 'dark' });
 
