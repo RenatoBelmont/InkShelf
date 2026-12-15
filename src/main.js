@@ -223,11 +223,17 @@ actions.reopenPath = async (p) => {
 };
 
 actions.newStory = () => actions.newDocument({ story: true });
-actions.newDocument = async ({ story = false } = {}) => {
+actions.newFromTemplate = async () => {
+  const { templateDialog } = await import('./editor/templates.js');
+  const template = await templateDialog();
+  if (template) await actions.newDocument({ template });
+};
+actions.newDocument = async ({ story = false, template = null } = {}) => {
   const { DocEditor } = await import('./editor/doc-editor.js');
-  const tab = addTab(story ? 'inks' : 'md', { title: story ? 'Nova história' : 'Sem título' });
+  const tab = addTab(story || template ? 'inks' : 'md', { title: story ? 'Nova história' : template?.name || 'Sem título' });
   tab.inst = new DocEditor(tab.view, {
     story,
+    template,
     onTitle: (t, np) => {
       tab.title = t;
       if (np) {

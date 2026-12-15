@@ -204,6 +204,7 @@ export class Hub {
         'div.action-cards',
         {},
         card('Nova história', 'Capítulos, fichas, gaveta de personagens, anotações e metas num só livro.', ILLO.story, () => actions.newStory()),
+        card('Novo a partir de modelo', 'Trabalho ABNT, relatório, carta, currículo, ata e artigo prontos para preencher.', ILLO.doc, () => actions.newFromTemplate()),
         card('Importar arquivos', 'PDF, EPUB, Word, MD e TXT direto para a estante.', ILLO.import, () => this.importFiles()),
         card('Acompanhar pasta', 'Tudo que estiver na pasta aparece aqui sozinho.', ILLO.folder, () => this.addFolder()),
       ),

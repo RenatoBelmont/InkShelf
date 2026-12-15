@@ -84,9 +84,10 @@ export const Toc = Node.create({
 /** Headings up to `depth`, in order, with their page in the paged view. */
 export function tocEntries(editor, depth = 3, pageOf = null) {
   const out = [];
+  const view = pageOf && editor.editorView && !editor.isDestroyed ? editor.view : null; // none while the editor mounts
   editor.state.doc.descendants((n, pos) => {
     if (n.type.name === 'heading' && n.attrs.level <= depth) {
-      const dom = pageOf ? editor.view.nodeDOM(pos) : null;
+      const dom = view?.nodeDOM(pos);
       out.push({ level: n.attrs.level, text: n.textContent.trim(), pos, page: dom ? pageOf(dom) : null });
     }
     return n.type.name !== 'heading';

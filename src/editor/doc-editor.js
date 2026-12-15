@@ -51,7 +51,7 @@ const WIDTHS = { narrow: 640, normal: 780, wide: 980 };
 let untitledCounter = 1;
 
 export class DocEditor {
-  constructor(root, { path, onTitle, onDirty, story = false }) {
+  constructor(root, { path, onTitle, onDirty, story = false, template = null }) {
     this.root = root;
     this.path = path || null;
     this.onTitle = onTitle;
@@ -63,6 +63,12 @@ export class DocEditor {
     this.docSettings = {};
     this.untitled = path ? null : story ? `Nova história ${untitledCounter++}` : `Sem título ${untitledCounter++}`;
     this.storyData = story && !path ? StoryMode.blank() : null;
+    this.template = !path && !story ? template : null;
+    if (this.template) {
+      this.docSettings = this.template.settings || {};
+      this.preferInks = true;
+      this.untitled = this.template.name;
+    }
     this.autosave = debounce(() => this.save({ silent: true, auto: true }), 1800);
   }
 
@@ -111,6 +117,7 @@ export class DocEditor {
       }
     }
     if (!this.path && this.storyData) html = this.storyData.chapters[0].html;
+    if (!this.path && this.template) html = this.template.html;
     this.build(html);
     if (this.storyData) this.enableStory(this.storyData);
     const item = state.items.find((i) => i.path === this.path);
@@ -765,6 +772,7 @@ export class DocEditor {
   fileMenu(anchor) {
     showMenu(anchor, [
       { label: 'Novo documento', icon: 'FilePlus2', hint: 'Ctrl+N', onClick: () => actions.newDocument() },
+      { label: 'Novo a partir de modelo…', icon: 'LayoutTemplate', onClick: () => actions.newFromTemplate() },
       { label: 'Abrir…', icon: 'FolderOpen', hint: 'Ctrl+O', onClick: () => actions.openDialog() },
       { sep: true },
       { label: 'Salvar', icon: 'Save', hint: 'Ctrl+S', onClick: () => this.save() },
@@ -1454,7 +1462,7 @@ export class DocEditor {
 
   async saveAs(forceFormat) {
     const rich = richFeatures(this.editor.getHTML()).length > 0;
-    let fmt = this.story ? 'inks' : forceFormat || (!this.path && rich ? 'inks' : this.format || 'md');
+    let fmt = this.story ? 'inks' : forceFormat || (!this.path && (rich || this.preferInks) ? 'inks' : this.format || 'md');
     if (fmt === 'doc') fmt = 'docx';
     const filters = {
       md: { name: 'Markdown', extensions: ['md'] },
