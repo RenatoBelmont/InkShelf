@@ -24,6 +24,8 @@ import { SearchReplace } from './search-ext.js';
 import { mdToHtml, htmlToMd, txtToHtml, richFeatures, splitFrontMatter } from './markdown.js';
 import { fontPicker, cssFamily, EMBEDDED } from './fonts.js';
 import { StoryMode } from './story.js';
+import { shapeDialog, chartDialog, graphicAttrs, svgToPng } from './graphics.js';
+import { PageView, PageBreak, ColumnBreak, defaultPage, pageSetupDialog, pageCss, docxOptions, htmlForPrint, metrics as pageMetrics } from './page.js';
 
 const lowlight = createLowlight(common);
 
@@ -84,6 +86,7 @@ export class DocEditor {
     }
     if (this.format === 'docx' || this.format === 'doc') {
       const r = await window.shelf.file.readWord(this.path);
+      if (r.page && !this.docSettings.page) this.docSettings.page = { ...defaultPage(), ...r.page };
       return r.html ?? txtToHtml(r.text || '');
     }
     const text = await window.shelf.file.readText(this.path);
@@ -141,7 +144,9 @@ export class DocEditor {
         TextStyleKit,
         Highlight.configure({ multicolor: true }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
-        ImageBox.configure({ allowBase64: true }),
+        ImageBox.configure({ allowBase64: true, onEditGraphic: (node, pos) => this.editGraphic(node, pos) }),
+        PageBreak,
+        ColumnBreak,
         TableKit.configure({ table: { resizable: true } }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -196,6 +201,7 @@ export class DocEditor {
       }
     });
     r.addEventListener('keydown', (e) => this.onKey(e), true);
+    this.pageView = new PageView(this);
     this.applyAppearance();
     this.buildToolbar();
     this.buildFindBar();
@@ -262,7 +268,85 @@ export class DocEditor {
     this.paper.style.setProperty('--doc-width', this.baseWidth() + 'px');
     this.reading.style.setProperty('--doc-font', `${cssFamily(font)}, Georgia, serif`);
     this.reading.style.setProperty('--doc-size', this.baseSize() + 'px');
+    this.pageView?.apply(this.page());
     this.refreshToolbarSoon?.();
+  }
+
+  // ---------------- page layout ----------------
+  /** The page layout (size, orientation, columns, header…), or null for the continuous sheet. */
+  page() {
+    return this.docSettings.page || null;
+  }
+  async pageDialog(focus) {
+    const keeps = this.format === 'inks' || this.format === 'docx' || !this.format;
+    const scopeNote = keeps
+      ? this.format === 'docx'
+        ? 'Gravado no arquivo do Word ao salvar.'
+        : 'Salvo dentro deste documento. Também vale para PDF, impressão e Word.'
+      : `Arquivos .${this.format} não guardam o layout da página: ele vale para PDF, impressão e Word enquanto o documento estiver aberto. Para manter, salve como .inks.`;
+    const r = await pageSetupDialog(this.page(), { scopeNote, focus });
+    if (r === undefined) return;
+    if (r) this.docSettings.page = r;
+    else delete this.docSettings.page;
+    if (keeps) this.markDirty();
+    this.applyAppearance();
+    this.editor.commands.focus();
+  }
+
+  /** Inserts a page or column break and leaves the cursor on the line after it. */
+  insertBreak(type) {
+    const ed = this.editor;
+    ed.chain().focus().insertContent({ type }).run();
+    const { selection, doc } = ed.state;
+    if (selection.node?.type.name !== type) return;
+    const after = selection.to;
+    if (doc.nodeAt(after)?.isTextblock) ed.commands.setTextSelection(after + 1);
+    else ed.chain().insertContentAt(after, { type: 'paragraph' }).setTextSelection(after + 1).run();
+  }
+
+  // ---------------- shapes & charts ----------------
+  /** Width of one text column, so charts are drawn at the size they are shown. */
+  columnWidth() {
+    const p = this.page();
+    if (p) {
+      const m = pageMetrics(p);
+      return Math.floor((m.contentW - (m.cols - 1) * m.gap) / m.cols);
+    }
+    const pm = this.editor.view.dom;
+    const cs = getComputedStyle(pm);
+    return Math.floor(pm.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) || 600;
+  }
+  fitChart(g) {
+    const max = this.columnWidth();
+    if (g.kind !== 'chart' || g.w <= max) return g;
+    return { ...g, h: Math.round((g.h * max) / g.w), w: max };
+  }
+  async insertGraphic(kind) {
+    let g = kind === 'chart' ? await chartDialog(null, this.columnWidth()) : await shapeDialog();
+    if (!g) return;
+    g = this.fitChart(g);
+    const { to, empty } = this.editor.state.selection;
+    const ch = this.editor.chain().focus();
+    if (!empty) ch.setTextSelection(to);
+    ch.insertContent({ type: 'image', attrs: { ...graphicAttrs(g), layout: 'center' } }).run();
+  }
+  async editGraphic(node, pos) {
+    let g;
+    try {
+      g = JSON.parse(node.attrs.graphic);
+    } catch {
+      return;
+    }
+    let r = g.kind === 'chart' ? await chartDialog(g) : await shapeDialog(g);
+    if (!r) return;
+    r = this.fitChart(r);
+    const cur = this.editor.state.doc.nodeAt(pos);
+    if (!cur || cur.type.name !== 'image') return;
+    const attrs = graphicAttrs(r);
+    // keep a size set with the corner handle unless the dialog changed the size
+    const sameSize = r.w === g.w && r.h === g.h;
+    const tr = this.editor.state.tr.setNodeMarkup(pos, undefined, { ...cur.attrs, ...attrs, width: sameSize && cur.attrs.width ? cur.attrs.width : attrs.width });
+    this.editor.view.dispatch(tr);
   }
 
   // ---------------- toolbar ----------------
@@ -331,15 +415,17 @@ export class DocEditor {
         this.alignBtn,
         this.tb('List', 'Lista com marcadores', () => c().toggleBulletList().run(), () => e().isActive('bulletList')),
         this.tb('ListOrdered', 'Lista numerada', () => c().toggleOrderedList().run(), () => e().isActive('orderedList')),
-        this.tb('ListTodo', 'Lista de tarefas', () => c().toggleTaskList().run(), () => e().isActive('taskList')),
       ),
       g(
         this.tb('Link', 'Link (Ctrl+K)', () => this.editLink(), () => e().isActive('link')),
         this.tb('ImagePlus', 'Inserir imagem', (b) => this.imageMenu(b)),
         this.tb('Table', 'Inserir tabela', (b) => this.tableChooser(b)),
+        this.tb('Shapes', 'Inserir forma (setas, caixas, balões…)', () => this.insertGraphic('shape')),
+        this.tb('ChartColumn', 'Inserir gráfico', () => this.insertGraphic('chart')),
         this.tb('Plus', 'Inserir…', (b) => this.insertMenu(b)),
       ),
       h('div.tb-spacer'),
+      (this.pageBtn = h('button.tb', { title: 'Configurar página: tamanho, orientação, margens, colunas, cabeçalho, rodapé e número de página', onclick: () => this.pageDialog() }, icon('FileCog'))),
       h('button.tb', { title: 'Localizar e substituir (Ctrl+F)', onclick: () => this.toggleFind(true) }, icon('Search')),
     );
     this.refreshToolbar();
@@ -465,7 +551,14 @@ export class DocEditor {
       { label: 'Bloco de código', icon: 'SquareCode', onClick: () => c().toggleCodeBlock().run() },
       { label: 'Lista de tarefas', icon: 'ListTodo', onClick: () => c().toggleTaskList().run() },
       { label: 'Tabela 3 × 3', icon: 'Table', onClick: () => this.insertTable(3, 3) },
+      { label: 'Forma ou seta…', icon: 'Shapes', onClick: () => this.insertGraphic('shape') },
+      { label: 'Gráfico…', icon: 'ChartColumn', onClick: () => this.insertGraphic('chart') },
+      { sep: true },
       { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
+      { label: 'Quebra de página', icon: 'SeparatorHorizontal', hint: 'Ctrl+Enter', onClick: () => this.insertBreak('pageBreak') },
+      { label: 'Quebra de coluna', icon: 'Columns2', onClick: () => this.insertBreak('columnBreak') },
+      { label: 'Cabeçalho e rodapé…', icon: 'PanelTop', onClick: () => this.pageDialog('header') },
+      { label: 'Número de página…', icon: 'Hash', onClick: () => this.pageDialog('num') },
       { sep: true },
       { label: 'Data de hoje', icon: 'Calendar', onClick: () => c().insertContent(new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })).run() },
       { label: 'Data e hora', icon: 'Clock', onClick: () => c().insertContent(new Date().toLocaleString('pt-BR')).run() },
@@ -677,6 +770,7 @@ export class DocEditor {
         : { label: 'Transformar em história (capítulos)…', icon: 'BookHeart', onClick: () => this.convertToStory() },
       { label: 'Nova história', icon: 'BookPlus', onClick: () => actions.newStory() },
       { sep: true },
+      { label: 'Configurar página…', icon: 'FileCog', onClick: () => this.pageDialog() },
       { label: 'Aparência do documento…', icon: 'Palette', onClick: () => this.appearanceDialog() },
       this.path ? { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(this.path) } : null,
       this.path ? { label: 'Recarregar do disco', icon: 'RefreshCw', onClick: () => this.reload() } : null,
@@ -1003,6 +1097,7 @@ export class DocEditor {
     else if (k === 'h') (stop(), this.toggleFind(true), setTimeout(() => this.replInput.focus(), 20));
     else if (k === 'k' && this.mode === 'visual') (stop(), this.editLink());
     else if (k === 'p') (stop(), this.print());
+    else if (e.key === 'Enter' && this.mode === 'visual') (stop(), this.insertBreak('pageBreak'));
   }
 
   // ---------------- saving ----------------
@@ -1113,10 +1208,8 @@ export class DocEditor {
   }
 
   async writeTo(path, format) {
-    if (format === 'docx') {
-      const inl = await this.inlineImages(this.editor.getHTML());
-      await window.shelf.exporter.docx(this.docxHtml(inl), path, this.title);
-    } else if (format === 'md') {
+    if (format === 'docx') await this.writeDocx(this.editor.getHTML(), path);
+    else if (format === 'md') {
       await this.prepareHtmlForMd(path);
       await window.shelf.file.writeText(path, this.front + htmlToMd(this.editor.getHTML(), path));
     } else if (format === 'txt') {
@@ -1242,6 +1335,15 @@ export class DocEditor {
   standaloneHtml(html, { withFonts = false } = {}) {
     const font = this.baseFont();
     const fonts = withFonts ? this.fontFaceCss(html) : '';
+    const page = withFonts ? this.page() : null;
+    if (page) html = htmlForPrint(html, page);
+    // with a page layout the printed text follows the editor's spacing, so pages break in the same places
+    const paged = page
+      ? `${pageCss(page, `${cssFamily(font)},Georgia,serif`)}
+      .doc{line-height:1.75}.doc p{margin:0 0 .85em}.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.22;margin:1.5em 0 .55em}
+      .doc h1{font-size:2.15em}.doc h4{font-size:1.1em;text-transform:uppercase;letter-spacing:.05em}.doc-sec>:first-child{margin-top:0}
+      .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}`
+      : '';
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
       body{margin:0;background:#fff;color:#2f2622}
       .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
@@ -1256,7 +1358,16 @@ export class DocEditor {
       mark{border-radius:3px;padding:0 2px}a{color:#c4452f}
       .hljs-keyword,.hljs-built_in{color:#f29bb6}.hljs-string{color:#8fd18f}.hljs-number,.hljs-literal{color:#f7d84a}.hljs-comment{color:#a08f80;font-style:italic}.hljs-title,.hljs-function{color:#8cc1f0}
       @page{margin:18mm}
+      ${paged}
     </style></head><body><article class="doc">${html}</article></body></html>`;
+  }
+
+  /** Paper for PDF and print: the page layout's, or the default A4 portrait. */
+  printOptions() {
+    const p = this.page();
+    if (!p) return {};
+    const m = pageMetrics(p);
+    return { cssPage: true, landscape: m.landscape, pageSize: m.print };
   }
 
   /** Prints through the system dialog, where the printer is chosen. */
@@ -1266,7 +1377,7 @@ export class DocEditor {
     this.printing = true;
     try {
       toast('Abrindo a impressão…', 'info', 1500);
-      const r = await window.shelf.exporter.print(this.standaloneHtml(this.exportHtml(), { withFonts: true }));
+      const r = await window.shelf.exporter.print(this.standaloneHtml(this.exportHtml(), { withFonts: true }), this.printOptions());
       if (r === 'printed') toast('Enviado para a impressora');
       else if (r !== 'cancelled') toast('Não foi possível imprimir: ' + String(r).replace(/^failed: /, ''), 'err', 5000);
     } catch (e) {
@@ -1292,11 +1403,8 @@ export class DocEditor {
       else if (kind === 'html') await window.shelf.file.writeText(out, this.standaloneHtml(await this.inlineImages(html)));
       else if (kind === 'pdf') {
         toast('Gerando PDF…', 'info', 1500);
-        await window.shelf.exporter.pdf(this.standaloneHtml(html, { withFonts: true }), out);
-      } else if (kind === 'docx') {
-        const inl = await this.inlineImages(html);
-        await window.shelf.exporter.docx(this.docxHtml(inl), out, this.title);
-      }
+        await window.shelf.exporter.pdf(this.standaloneHtml(html, { withFonts: true }), out, this.printOptions());
+      } else if (kind === 'docx') await this.writeDocx(html, out);
       toast(`Exportado: ${pathUtil.basename(out)}`);
       if (kind === 'pdf' || kind === 'md' || kind === 'txt') window.shelf.library.upsert(out);
     } catch (e) {
@@ -1305,8 +1413,29 @@ export class DocEditor {
     }
   }
 
-  docxHtml(html) {
+  /** Word file with images inlined, shapes and charts as PNG, and the page layout. */
+  async writeDocx(html, out) {
+    const inl = await this.inlineImages(html);
+    const page = this.page();
+    await window.shelf.exporter.docx(await this.docxHtml(inl), out, this.title, page ? docxOptions(page, esc) : null);
+  }
+
+  async docxHtml(html) {
     const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+    // Word needs bitmaps: draw shapes and charts (SVG) as PNG at their shown size
+    for (const img of doc.querySelectorAll('img[src^="data:image/svg"]')) {
+      try {
+        const w = parseInt(img.getAttribute('width'), 10) || null;
+        const png = await svgToPng(img.getAttribute('src'), w);
+        img.setAttribute('src', png.src);
+        img.setAttribute('width', png.w);
+        img.setAttribute('height', png.h);
+      } catch { /* keep the SVG */ }
+    }
+    doc.querySelectorAll('img').forEach((img) => img.removeAttribute('data-graphic'));
+    doc.querySelectorAll('.col-break').forEach((d) => d.remove());
+    // the Word converter's own page-break marker
+    doc.querySelectorAll('.pg-break').forEach((d) => d.replaceWith(Object.assign(doc.createElement('div'), { className: 'page-break' })));
     doc.querySelectorAll('li[data-type="taskItem"]').forEach((li) => {
       const checked = li.getAttribute('data-checked') === 'true';
       li.querySelector('label')?.remove();
@@ -1324,6 +1453,7 @@ export class DocEditor {
   destroy() {
     this.destroyed = true;
     this.story?.destroy();
+    this.pageView?.destroy();
     this.autosave.cancel();
     this.renderStatusSoon.cancel?.();
     this.refreshOutlineSoon.cancel?.();

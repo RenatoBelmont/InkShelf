@@ -283,6 +283,30 @@ function registerIpc() {
   });
   ipcMain.handle('library:idFor', (_e, p) => idFor(p));
 
+  /** Orientation, paper, margins and columns of a .docx (only when they differ from a plain page). */
+  async function docxPage(p) {
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await fs.promises.readFile(p));
+    const xml = await zip.file('word/document.xml')?.async('string');
+    if (!xml) return null;
+    const sect = xml.slice(xml.lastIndexOf('<w:sectPr'));
+    const attr = (tag, name) => {
+      const m = new RegExp(`<w:${tag}\\b[^>]*\\bw:${name}="([^"]+)"`).exec(sect);
+      return m ? m[1] : null;
+    };
+    const mm = (tw) => Math.round((Number(tw) / 56.6929) * 10) / 10;
+    const w = mm(attr('pgSz', 'w'));
+    const h = mm(attr('pgSz', 'h'));
+    const cols = Number(attr('cols', 'num')) || 1;
+    const landscape = attr('pgSz', 'orient') === 'landscape' || w > h;
+    if (!landscape && cols < 2) return null;
+    const short = Math.min(w, h);
+    const long = Math.max(w, h);
+    const size = Math.abs(short - 148) < 3 ? 'a5' : Math.abs(short - 215.9) < 3 ? (long > 300 ? 'legal' : 'letter') : 'a4';
+    const margins = ['top', 'right', 'bottom', 'left'].map((k) => mm(attr('pgMar', k) || 1417));
+    return { size, orient: landscape ? 'landscape' : 'portrait', margins, cols: Math.min(3, cols), colGap: mm(attr('cols', 'space') || 567) };
+  }
+
   // ---------- Files ----------
   ipcMain.handle('file:read', (_e, p) => fs.promises.readFile(p));
   ipcMain.handle('file:readText', (_e, p) => fs.promises.readFile(p, 'utf8'));
@@ -293,7 +317,7 @@ function registerIpc() {
         { path: p },
         { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh", 'u => u', 'strike => s'] },
       );
-      return { html: r.value };
+      return { html: r.value, page: await docxPage(p).catch(() => null) };
     }
     const WordExtractor = (await import('word-extractor')).default;
     const doc = await new WordExtractor().extract(p);
@@ -386,7 +410,7 @@ function registerIpc() {
   ipcMain.handle('gfonts:remove', (_e, family) => gfonts.remove(family));
 
   // ---------- Export ----------
-  ipcMain.handle('export:pdf', async (_e, html, outPath) => {
+  ipcMain.handle('export:pdf', async (_e, html, outPath, opts = {}) => {
     const token = `${Date.now()}.html`;
     exportPages.set(token, html);
     const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
@@ -394,11 +418,12 @@ function registerIpc() {
       await w.loadURL(`app://inkshelf/__export/${token}`);
       await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
       await new Promise((r) => setTimeout(r, 400));
-      const pdf = await w.webContents.printToPDF({
-        pageSize: 'A4',
-        printBackground: true,
-        margins: { marginType: 'custom', top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 },
-      });
+      // a document with a page layout brings its own @page size, margins, header and footer
+      const pdf = await w.webContents.printToPDF(
+        opts.cssPage
+          ? { preferCSSPageSize: true, printBackground: true, landscape: !!opts.landscape }
+          : { pageSize: 'A4', printBackground: true, margins: { marginType: 'custom', top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 } },
+      );
       await fs.promises.writeFile(outPath, pdf);
     } finally {
       w.destroy();
@@ -417,7 +442,7 @@ function registerIpc() {
       await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
       await new Promise((r) => setTimeout(r, 400));
       return await new Promise((resolve) =>
-        w.webContents.print({ silent: false, printBackground: true, ...(opts.noMargins ? { margins: { marginType: 'none' } } : {}) }, (ok, reason) =>
+        w.webContents.print({ silent: false, printBackground: true, ...(opts.noMargins ? { margins: { marginType: 'none' } } : {}), ...(opts.cssPage ? { landscape: !!opts.landscape, pageSize: opts.pageSize || 'A4', margins: { marginType: 'default' } } : {}) }, (ok, reason) =>
           resolve(ok ? 'printed' : /cancel/i.test(reason || '') ? 'cancelled' : 'failed: ' + reason),
         ),
       );
@@ -426,17 +451,45 @@ function registerIpc() {
       exportPages.delete(token);
     }
   });
-  ipcMain.handle('export:docx', async (_e, html, outPath, title) => {
+  ipcMain.handle('export:docx', async (_e, html, outPath, title, page = null) => {
     const mod = await import('@turbodocx/html-to-docx');
     const HTMLtoDOCX = mod.default || mod;
-    const buf = await HTMLtoDOCX(html, null, {
-      title: title || 'Documento',
-      creator: 'InkShelf',
-      font: 'Calibri',
-      table: { row: { cantSplit: true } },
-      lineNumber: false,
-      pageNumber: false,
-    });
+    const { headerHTML, footerHTML, columns, ...layout } = page || {};
+    let buf = await HTMLtoDOCX(
+      html,
+      headerHTML || null,
+      {
+        title: title || 'Documento',
+        creator: 'InkShelf',
+        font: 'Calibri',
+        table: { row: { cantSplit: true } },
+        lineNumber: false,
+        pageNumber: false,
+        ...layout,
+      },
+      footerHTML || null,
+    );
+    // text columns: the converter has no option for them, so they go into the section properties
+    if (columns) {
+      const JSZip = (await import('jszip')).default;
+      const zip = await JSZip.loadAsync(Buffer.from(buf));
+      let xml = await zip.file('word/document.xml').async('string');
+      const cols = `<w:cols w:num="${columns.num}" w:space="${columns.space}"/>`;
+      const last = xml.lastIndexOf('<w:sectPr');
+      if (last >= 0) {
+        const end = xml.indexOf('</w:sectPr>', last);
+        let sect = xml.slice(last, end);
+        if (/<w:cols\b[^>]*\/>/.test(sect)) sect = sect.replace(/<w:cols\b[^>]*\/>/, cols);
+        else {
+          // schema order: <w:cols> comes before these section children
+          const after = /<w:(formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)\b/.exec(sect);
+          sect = after ? sect.slice(0, after.index) + cols + sect.slice(after.index) : sect + cols;
+        }
+        xml = xml.slice(0, last) + sect + xml.slice(end);
+        zip.file('word/document.xml', xml);
+        buf = await zip.generateAsync({ type: 'nodebuffer' });
+      }
+    }
     await fs.promises.writeFile(outPath, Buffer.from(buf));
     return true;
   });

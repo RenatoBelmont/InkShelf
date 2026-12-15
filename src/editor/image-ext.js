@@ -27,6 +27,10 @@ const styleFor = (a) => {
 export const ImageBox = Image.extend({
   draggable: true,
 
+  addOptions() {
+    return { ...this.parent?.(), onEditGraphic: null };
+  },
+
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -41,6 +45,12 @@ export const ImageBox = Image.extend({
         parseHTML: (el) => el.getAttribute('data-layout') || (el.style.float === 'left' ? 'left' : el.style.float === 'right' ? 'right' : 'block'),
         renderHTML: (a) => (a.layout && a.layout !== 'block' ? { 'data-layout': a.layout } : {}),
       },
+      // shapes and charts: the recipe the SVG was drawn from (see graphics.js)
+      graphic: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-graphic') || null,
+        renderHTML: (a) => (a.graphic ? { 'data-graphic': a.graphic } : {}),
+      },
       x: { default: 0, parseHTML: (el) => parseFloat(el.getAttribute('data-x')) || 0, renderHTML: (a) => (a.layout === 'free' ? { 'data-x': Math.round(a.x || 0) } : {}) },
       y: { default: 0, parseHTML: (el) => parseFloat(el.getAttribute('data-y')) || 0, renderHTML: (a) => (a.layout === 'free' ? { 'data-y': Math.round(a.y || 0) } : {}) },
     };
@@ -52,6 +62,7 @@ export const ImageBox = Image.extend({
   },
 
   addNodeView() {
+    const onEdit = this.options.onEditGraphic;
     return ({ node, getPos, editor }) => {
       let cur = node;
       const dom = document.createElement('div');
@@ -80,8 +91,25 @@ export const ImageBox = Image.extend({
       };
       const root = () => editor.view.dom;
 
+      const editGraphic = () => {
+        const pos = getPos();
+        if (typeof pos === 'number' && cur.attrs.graphic) onEdit?.(cur, pos);
+      };
       const renderBar = () => {
         bar.replaceChildren();
+        if (cur.attrs.graphic && onEdit) {
+          const ed = document.createElement('button');
+          ed.type = 'button';
+          ed.className = 'img-edit';
+          ed.title = 'Editar ' + (/"kind":"chart"/.test(cur.attrs.graphic) ? 'gráfico' : 'forma') + ' (duplo clique)';
+          ed.append(icon('Pencil'));
+          ed.addEventListener('mousedown', (e) => e.preventDefault());
+          ed.addEventListener('click', (e) => (e.preventDefault(), e.stopPropagation(), editGraphic()));
+          bar.append(ed);
+          const sep0 = document.createElement('i');
+          sep0.className = 'img-bar-sep';
+          bar.append(sep0);
+        }
         for (const [id, label, ico] of LAYOUTS) {
           const b = document.createElement('button');
           b.type = 'button';
@@ -117,6 +145,7 @@ export const ImageBox = Image.extend({
         img.alt = n.attrs.alt || '';
         if (n.attrs.title) img.title = n.attrs.title;
         dom.dataset.layout = n.attrs.layout || 'block';
+        dom.classList.toggle('graphic', !!n.attrs.graphic);
         img.style.width = n.attrs.width ? n.attrs.width + 'px' : '';
         if (n.attrs.layout === 'free') {
           dom.style.left = Math.round(n.attrs.x || 0) + 'px';
@@ -140,6 +169,12 @@ export const ImageBox = Image.extend({
         setTimeout(() => {
           if (!dom.classList.contains('sel')) selectSelf();
         });
+      });
+
+      img.addEventListener('dblclick', (e) => {
+        if (!cur.attrs.graphic) return;
+        e.preventDefault();
+        editGraphic();
       });
 
       // resize from the corner
