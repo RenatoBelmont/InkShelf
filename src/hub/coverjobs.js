@@ -21,6 +21,10 @@ function avgColor(canvas) {
   return '#' + hex(r) + hex(g) + hex(b);
 }
 
+// 2: scanned pages (JPEG 2000 / JBIG2) are decoded; before that their covers came out blank
+const COVER_VERSION = 2;
+const blankCover = (it) => it.type === 'pdf' && it.metaDone && !it.customCover && (it.coverVer || 1) < COVER_VERSION && /^#f[a-f0-9]f[a-f0-9]f[a-f0-9]$/i.test(it.coverColor || '');
+
 async function pdfJob(it) {
   const pdf = await openPdf(it.path);
   try {
@@ -46,7 +50,7 @@ async function pdfJob(it) {
       if (a && a.length > 1 && a.length < 80) author = a;
     } catch { /* no metadata */ }
     await window.shelf.library.update(it.id, {
-      cover, coverColor: avgColor(canvas), pages: pdf.numPages, metaDone: true,
+      cover, coverColor: avgColor(canvas), coverVer: COVER_VERSION, pages: pdf.numPages, metaDone: true,
       ...(title && !it.title ? { title } : {}), ...(author && !it.author ? { author } : {}),
     });
     await classifyOpenPdf(it, pdf);
@@ -168,7 +172,7 @@ async function run() {
       else if (it.type === 'comic') await comicJob(it);
     } catch (e) {
       console.warn('cover job failed', it.path, e);
-      await window.shelf.library.update(it.id, it.job === 'classify' ? { kindAuto: 'doc', kindVer: KIND_VERSION } : { metaDone: true }).catch(() => {});
+      await window.shelf.library.update(it.id, it.job === 'classify' ? { kindAuto: 'doc', kindVer: KIND_VERSION } : { metaDone: true, coverVer: COVER_VERSION }).catch(() => {});
     }
     queued.delete(it.id);
     await new Promise((r) => setTimeout(r, 30));
@@ -178,7 +182,7 @@ async function run() {
 
 export function enqueueCovers(items) {
   for (const it of items) {
-    if ((it.type === 'pdf' || it.type === 'epub' || it.type === 'comic') && !it.metaDone && !queued.has(it.id)) {
+    if ((((it.type === 'pdf' || it.type === 'epub' || it.type === 'comic') && !it.metaDone) || blankCover(it)) && !queued.has(it.id)) {
       queued.add(it.id);
       queue.push(it);
     } else if (it.type === 'pdf' && it.metaDone && it.kindVer !== KIND_VERSION && !queued.has(it.id)) {
