@@ -63,5 +63,8 @@ contextBridge.exposeInMainWorld('shelf', {
     onRequestClose: on('app:request-close'),
     closeConfirmed: invoke('app:closeConfirmed'),
     paths: invoke('app:paths'),
+    onNavigate: on('app:navigate'),
+    setStartup: invoke('app:setStartup'),
+    checkReminders: invoke('reminders:check'),
   },
 });

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu, Tray, nativeImage, Notification } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +11,7 @@ import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
 import { Voices } from './voices.mjs';
+import { Reminders } from './reminders.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -33,6 +34,10 @@ let library = null;
 let settings = null;
 let gfonts = null;
 let forceClose = false;
+let quitting = false; // closing for real (not to the tray)
+let tray = null;
+let reminders = null;
+const startHidden = process.argv.includes('--hidden');
 const exportPages = new Map();
 const pendingFiles = [];
 let rendererReady = false; // set once the page has asked for pending files
@@ -52,6 +57,9 @@ const DEFAULT_SETTINGS = {
   sidebarCollapsed: false,
   sort: 'recent',
   view: 'shelf',
+  billReminders: true,
+  remindDays: 3,
+  closeToTray: true,
 };
 
 function filesFromArgv(argv, cwd = process.cwd()) {
@@ -76,6 +84,7 @@ function sendOpenFiles(files) {
 app.on('second-instance', (_e, argv, workingDirectory) => {
   sendOpenFiles(filesFromArgv(argv, workingDirectory || process.cwd()));
   if (win) {
+    win.show();
     if (win.isMinimized()) win.restore();
     win.focus();
   }
@@ -113,7 +122,8 @@ function createWindow() {
     },
   });
   if (settings.get('maximized')) win.maximize();
-  win.once('ready-to-show', () => win.show());
+  // started with Windows: stay in the tray until called
+  win.once('ready-to-show', () => !startHidden && win.show());
   win.on('enter-full-screen', () => win.webContents.send('win:fullscreen-changed', true));
   win.on('leave-full-screen', () => win.webContents.send('win:fullscreen-changed', false));
   win.webContents.on('before-input-event', (_e, input) => {
@@ -604,6 +614,16 @@ async function docxPage(p) {
     return pendingFiles.splice(0);
   });
   ipcMain.handle('app:closeConfirmed', () => {
+    // with the tray on, closing the window keeps InkShelf running for the reminders
+    if (!quitting && tray && settings.get('closeToTray') !== false) {
+      settings.flush();
+      win?.hide();
+      if (!settings.get('trayHintShown')) {
+        settings.set('trayHintShown', true);
+        new Notification({ title: 'O InkShelf continua aberto', body: 'Ele fica perto do relógio para avisar quando uma conta estiver vencendo. Para sair de vez, clique com o botão direito no ícone e escolha Sair.', icon: appIcon() }).show();
+      }
+      return;
+    }
     forceClose = true;
     settings.flush();
     library.close();
@@ -622,6 +642,11 @@ async function docxPage(p) {
     if (!fs.existsSync(f)) fs.writeFileSync(f, '');
     shell.showItemInFolder(f);
   });
+  ipcMain.handle('app:setStartup', (_e, on) => {
+    app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] });
+    return app.getLoginItemSettings().openAtLogin;
+  });
+  ipcMain.handle('reminders:check', () => reminders?.check({ force: true }).length || 0);
   ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion() }));
 }
 
@@ -635,9 +660,66 @@ app.whenReady().then(() => {
   const initial = filesFromArgv(process.argv);
   pendingFiles.push(...initial);
   createWindow();
+  if (process.platform === 'win32') app.setAppUserModelId('app.inkshelf.desktop');
+  setupTray();
+  reminders = new Reminders({ library, settings, icon: appIcon(), onOpen: () => showPage('bills') });
+  reminders.start();
+});
+
+function appIcon() {
+  return path.join(__dirname, '..', 'dist', 'logo.png');
+}
+
+/** Brings the window back and opens a page of the shelf (e.g. 'bills'). */
+function showPage(page) {
+  if (!win || win.isDestroyed()) createWindow();
+  win.show();
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  if (page) win.webContents.send('app:navigate', page);
+}
+
+function setupTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(appIcon()).resize({ width: 16, height: 16 }));
+  } catch {
+    tray = null;
+    return;
+  }
+  tray.setToolTip('InkShelf');
+  const menu = () => {
+    const due = reminders?.due() || [];
+    tray.setToolTip(due.length ? `InkShelf · ${due.length} ${due.length === 1 ? 'conta para pagar' : 'contas para pagar'}` : 'InkShelf');
+    return Menu.buildFromTemplate([
+      { label: 'Abrir InkShelf', click: () => showPage() },
+      { label: due.length ? `Contas (${due.length} para pagar)` : 'Contas', click: () => showPage('bills') },
+      { label: 'Verificar vencimentos agora', click: () => reminders?.check({ force: true }).length || showPage('bills') },
+      { type: 'separator' },
+      { label: 'Sair', click: () => quitApp() },
+    ]);
+  };
+  tray.on('click', () => showPage());
+  tray.on('right-click', () => tray.popUpContextMenu(menu()));
+  tray.setContextMenu(menu());
+  setInterval(() => tray && !tray.isDestroyed() && tray.setContextMenu(menu()), 10 * 60 * 1000);
+}
+
+/** Quit for real: the page still gets to ask about unsaved documents. */
+function quitApp() {
+  quitting = true;
+  if (win && !win.isDestroyed()) {
+    win.show();
+    win.webContents.send('app:request-close');
+  } else app.quit();
+}
+
+app.on('before-quit', () => {
+  quitting = true;
 });
 
 app.on('window-all-closed', () => {
+  tray?.destroy();
   settings?.flush();
   library?.close();
   app.quit();

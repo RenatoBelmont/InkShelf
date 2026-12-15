@@ -111,6 +111,24 @@ export class SettingsView {
         ),
       ),
       this.section(
+        'Contas e lembretes',
+        'Avisos do Windows quando um boleto ou fatura estiver para vencer.',
+        'BellRing',
+        'var(--coral)',
+        this.row('Avisar vencimentos', 'Uma notificação por dia para cada conta vencendo ou vencida que não foi marcada como paga.', this.toggle('billReminders')),
+        this.row('Avisar com antecedência de', null, this.choice('remindDays', [[1, '1 dia'], [3, '3 dias'], [5, '5 dias'], [7, '7 dias']])),
+        this.row('Continuar na bandeja ao fechar', 'Ao fechar a janela, o InkShelf fica perto do relógio para poder avisar. Para sair, use o botão direito no ícone.', this.toggle('closeToTray')),
+        this.row('Iniciar com o Windows', 'Abre escondido na bandeja quando o computador liga, só para os avisos.', h('label.switch', {}, (() => {
+          const input = h('input', { type: 'checkbox', checked: !!state.settings.startWithWindows });
+          input.addEventListener('change', async () => {
+            await setSetting({ startWithWindows: input.checked });
+            await window.shelf.app.setStartup(input.checked);
+          });
+          return input;
+        })(), h('i'))),
+        h('div.row', { style: { justifyContent: 'flex-start', marginTop: '6px' } }, h('button.btn.sm.raised', { onclick: async () => { const n = await window.shelf.app.checkReminders(); toast(n ? `${n} ${n === 1 ? 'aviso enviado' : 'avisos enviados'}` : 'Nenhuma conta vencendo agora'); } }, icon('BellRing'), 'Testar aviso agora')),
+      ),
+      this.section(
         'Leitor',
         'Como PDFs e EPUBs abrem.',
         'BookOpen',

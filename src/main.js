@@ -443,6 +443,7 @@ async function boot() {
   });
   window.shelf.app.onOpenFiles((files) => files.forEach((f) => actions.openPath(f)));
   window.shelf.app.onRequestClose(onRequestClose);
+  window.shelf.app.onNavigate?.((page) => showHubFilter(page));
   setupDrop();
   setupKeys();
   setupFullscreenAndErrors();

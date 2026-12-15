@@ -4,6 +4,7 @@ import { PageFlip } from 'page-flip';
 import { openPdf, pdfjsLib } from '../lib/pdf.js';
 import { h, icon, debounce, toast } from '../ui/ui.js';
 import { ReaderBase } from './reader-base.js';
+import { actions } from '../lib/actions.js';
 
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const DPR = () => Math.min(window.devicePixelRatio || 1, 2.5);
@@ -152,6 +153,16 @@ export class PdfReader extends ReaderBase {
 
   totalPages() {
     return this.n;
+  }
+
+  extraTools() {
+    return h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature'));
+  }
+
+  async fillAndSign() {
+    const { openPdfSigner } = await import('./pdf-sign.js');
+    const out = await openPdfSigner(this.path, this.title);
+    if (out) actions.openPath(out);
   }
   dragFeedback(dx) {
     if (!this.spreadEl) return;
