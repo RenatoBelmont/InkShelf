@@ -1,3 +1,4 @@
+import { hasText } from '../lib/ocr-util.js';
 import { openPdf } from '../lib/pdf.js';
 import ePub from 'epubjs';
 import { KIND_VERSION } from '../lib/kinds.js';
@@ -68,9 +69,20 @@ async function classifyOpenPdf(it, pdf) {
       text += line + '\n';
     } catch { /* unreadable page */ }
   }
+  let ocr = false;
+  if (!hasText(text)) {
+    // Scanned: read the first (and, for short files, the last) page with OCR so bills and documents are still recognised.
+    const { ocrPage } = await import('../lib/ocr.js');
+    for (const p of [...new Set([1, n <= 4 ? n : 1])]) {
+      try {
+        text += (await ocrPage(await pdf.getPage(p), 200)).text + '\n';
+        ocr = true;
+      } catch (e) { console.warn('ocr', it.path, e); break; }
+    }
+  }
   let outline = 0;
   try { outline = (await pdf.getOutline())?.length || 0; } catch { /* none */ }
-  await window.shelf.library.classifyPdf(it.id, { text: text.slice(0, 60000), pages: n, outline, size: it.size });
+  await window.shelf.library.classifyPdf(it.id, { text: text.slice(0, 60000), pages: n, outline, size: it.size, scanned: ocr });
 }
 
 async function classifyJob(it) {

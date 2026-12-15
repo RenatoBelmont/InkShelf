@@ -149,6 +149,7 @@ export class PdfReader extends ReaderBase {
     this.stage.addEventListener('mouseup', (e) => this.onMouseUp(e));
     this.stage.addEventListener('click', (e) => this.onClick(e));
     if (this.item) window.shelf.library.update(this.item.id, { lastOpened: Date.now(), pages: this.n });
+    this.offerOcr().catch(() => {});
   }
 
   totalPages() {
@@ -156,7 +157,28 @@ export class PdfReader extends ReaderBase {
   }
 
   extraTools() {
-    return h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature'));
+    return [
+      h('button.r-tool', { title: 'Reconhecer texto (OCR)', onclick: () => this.runOcr() }, icon('ScanText')),
+      h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature')),
+    ];
+  }
+
+  async runOcr() {
+    const { ocrPdf } = await import('./pdf-ocr.js');
+    const out = await ocrPdf(this.path, { item: this.item });
+    if (out) actions.openPath(out);
+  }
+
+  /** Scanned PDFs: offer OCR once per file. */
+  async offerOcr() {
+    if (!this.item?.id || this.item.ocrOffered) return;
+    const { scannedRatio } = await import('./pdf-ocr.js');
+    const alive = () => !this.dead && !!this.pdf;
+    if (!alive() || (await scannedRatio(this.pdf, alive)) < 0.5 || !alive()) return;
+    window.shelf.library.update(this.item.id, { ocrOffered: true });
+    const btn = h('button.toast-act', {}, 'Reconhecer texto');
+    const t = toast(h('span', {}, 'PDF escaneado: reconheça o texto para buscar, copiar e ouvir.', btn), 'info', 10000);
+    btn.onclick = () => { t.remove(); this.runOcr(); };
   }
 
   async fillAndSign() {
@@ -775,6 +797,7 @@ export class PdfReader extends ReaderBase {
   }
 
   destroy() {
+    this.dead = true;
     this.tts.stop();
     this.tracker?.stop();
     this.ro?.disconnect();

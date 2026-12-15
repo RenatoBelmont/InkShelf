@@ -163,6 +163,7 @@ export class Library {
     const prev = this.items[id];
     const changed = !prev || prev.mtime !== stat.mtimeMs;
     const item = {
+      ...(prev || {}), // keep fields set elsewhere (shelves, ocrOffered…)
       id,
       path: abs,
       name: path.basename(abs, path.extname(abs)),

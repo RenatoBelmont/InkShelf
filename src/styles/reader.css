@@ -1299,3 +1299,13 @@ body.fullscreen .rail {
 .sig-import svg { width: 30px; height: 30px; color: var(--coral); }
 .sig-import img { max-height: 160px; max-width: 100%; background: #fff; }
 body:has(.signer) .modal-back { z-index: 960; }
+
+/* ---------- OCR ---------- */
+.ocr-run { display: grid; gap: 12px; min-width: 380px; }
+.ocr-run p { margin: 0; }
+.ocr-prog { height: 8px; border-radius: 6px; background: var(--line, #0001); overflow: hidden; }
+.ocr-prog i { display: block; height: 100%; width: 0; background: var(--coral); border-radius: 6px; transition: width .3s; }
+.ocr-label { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toast .toast-act { margin-left: 10px; border: 0; border-radius: 999px; padding: 5px 12px; background: var(--coral); white-space: nowrap; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.toast:has(.toast-act) { pointer-events: auto; max-width: 720px; }
+.toast:has(.toast-act) > span { display: flex; align-items: center; }
