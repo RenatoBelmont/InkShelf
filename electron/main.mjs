@@ -10,6 +10,7 @@ import { systemFonts, GoogleFonts } from './fonts.mjs';
 import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
+import { Voices } from './voices.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -406,6 +407,15 @@ async function docxPage(p) {
   ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
   ipcMain.handle('search:storePdf', (_e, id, texts) => cindex().storePdf(id, texts));
   ipcMain.handle('search:query', (_e, q, opts) => cindex().query(q, opts));
+
+  // ---------- Natural voices ----------
+  let voicesStore = null;
+  const voices = () => (voicesStore ||= new Voices(dataDir()));
+  ipcMain.handle('voices:list', () => voices().list());
+  ipcMain.handle('voices:download', (e, id) => voices().download(id, (vid, loaded, total) => !e.sender.isDestroyed() && e.sender.send('voices:progress', vid, loaded, total)));
+  ipcMain.handle('voices:cancel', (_e, id) => voices().cancel(id));
+  ipcMain.handle('voices:load', (_e, id) => voices().load(id));
+  ipcMain.handle('voices:remove', (_e, id) => voices().remove(id));
 
   // ---------- Reading log ----------
   let statsStore = null;

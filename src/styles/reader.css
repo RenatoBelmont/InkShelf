@@ -1236,3 +1236,5 @@ body.fullscreen .rail {
 @keyframes tts-wave { 50% { height: 18px; } }
 .r-tool.on { background: var(--coral); color: #fff; }
 .textLayer span.tts-hl { background: rgba(255, 190, 60, .45); border-radius: 2px; }
+.tts-wave.busy { width: 22px; justify-content: center; }
+.tts-wave.busy .spinner { border-top-color: var(--coral); }

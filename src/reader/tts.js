@@ -1,5 +1,6 @@
 import { h, icon, toast, showMenu } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
+import { synthesize, loadVoice } from './piper/neural.js';
 
 /**
  * Read aloud for the PDF and EPUB readers, with the system's voices (on
@@ -59,6 +60,26 @@ export class ReadAloud {
     this.rate = state.settings.ttsRate || 1;
     this.gen = 0;
     this.bar = null;
+    this.src = null; // natural voice: the passage playing now
+    this.busy = false;
+    this.cache = new Map();
+    this.nvoices = [];
+  }
+
+  /** The chosen natural voice, when one is chosen and downloaded. */
+  neuralId() {
+    const v = state.settings.ttsVoice;
+    if (!v?.startsWith('piper:')) return null;
+    const id = v.slice(6);
+    return this.nvoices.some((x) => x.id === id && x.installed) ? id : null;
+  }
+
+  async refreshVoices() {
+    try {
+      this.nvoices = (await window.shelf.voices?.list()) || [];
+    } catch {
+      this.nvoices = [];
+    }
   }
 
   get active() {
@@ -71,13 +92,29 @@ export class ReadAloud {
   }
 
   async start() {
-    if (!synth) return toast('Este computador não oferece leitura em voz alta.', 'err');
-    await voicesReady();
-    if (!voices().length) {
+    await this.refreshVoices();
+    const neural = this.neuralId();
+    if (!neural && synth) await voicesReady();
+    if (!neural && !voices().length) {
+      if (this.nvoices.length) {
+        // no Windows voice, but a natural one can be downloaded right here
+        this.showBar();
+        this.renderBar();
+        toast('Escolha uma voz natural para baixar (uma vez só).', 'ok', 5000);
+        return this.voiceMenu(this.bar.querySelector('.tts-chip.voice'));
+      }
       toast('Nenhuma voz instalada. No Windows: Configurações → Hora e idioma → Fala → Adicionar vozes (Português).', 'err', 7000);
       return;
     }
+    if (!neural && this.nvoices.some((v) => !v.installed) && !state.settings.ttsNaturalHint) {
+      setSetting({ ttsNaturalHint: true });
+      toast('Dica: no botão da voz há vozes naturais, bem menos robóticas, para baixar.', 'ok', 7000);
+    }
     this.showBar();
+    if (await this.loadFirst()) this.play();
+  }
+
+  async loadFirst() {
     try {
       this.block = await this.r.ttsFirst();
     } catch (e) {
@@ -87,9 +124,10 @@ export class ReadAloud {
     this.i = 0;
     if (!this.block) {
       toast('Não encontrei texto para ler aqui (o PDF pode ser só imagem).', 'err', 4000);
-      return this.stop();
+      this.stop();
+      return false;
     }
-    this.play();
+    return true;
   }
 
   voice() {
@@ -97,22 +135,47 @@ export class ReadAloud {
     return list.find((v) => v.voiceURI === state.settings.ttsVoice) || list.find((v) => v.lang.startsWith('pt-BR')) || list[0];
   }
 
-  play() {
+  async play() {
+    if (!this.block && !(await this.loadFirst())) return;
     this.playing = true;
     this.renderBar();
+    // a natural voice paused mid-passage carries on from the same syllable
+    if (this.src && this.ctx?.state === 'suspended') {
+      this.ctx.resume();
+      return;
+    }
     this.speak();
   }
 
   pause() {
     this.playing = false;
+    if (this.src && this.ctx) {
+      this.ctx.suspend();
+      this.renderBar();
+      return;
+    }
     this.gen++;
-    synth.cancel();
+    synth?.cancel();
     this.renderBar();
+  }
+
+  stopAudio() {
+    const s = this.src;
+    this.src = null;
+    if (s) {
+      s.onended = null;
+      try {
+        s.stop();
+      } catch {
+        /* never started */
+      }
+    }
   }
 
   async speak() {
     const gen = ++this.gen;
-    synth.cancel();
+    synth?.cancel();
+    this.stopAudio();
     // move on to the next page/chapter when this one is done
     while (this.block && this.i >= this.block.sentences.length) {
       this.block.clear();
@@ -125,6 +188,7 @@ export class ReadAloud {
       toast('Leitura concluída');
       return;
     }
+    if (this.neuralId()) return this.speakNeural(gen);
     // Several sentences go into one utterance: the voice keeps its rhythm
     // instead of stopping after every period, and the word-boundary events
     // move the highlight from sentence to sentence.
@@ -168,8 +232,70 @@ export class ReadAloud {
     synth.speak(u);
   }
 
+  /** Audio for sentence i of the current block (cached, so the next ones can be prepared ahead). */
+  clip(i) {
+    const id = this.neuralId();
+    if (this.cacheFor !== this.block || this.cacheVoice !== id || this.cacheRate !== this.rate) {
+      this.cache = new Map();
+      this.cacheFor = this.block;
+      this.cacheVoice = id;
+      this.cacheRate = this.rate;
+    }
+    const s = this.block?.sentences[i];
+    if (!s) return null;
+    if (!this.cache.has(i)) {
+      const p = synthesize(id, s.text, this.rate);
+      p.catch(() => {});
+      this.cache.set(i, p);
+    }
+    for (const k of this.cache.keys()) if (k < i - 1) this.cache.delete(k);
+    return this.cache.get(i);
+  }
+
+  async speakNeural(gen) {
+    const i = this.i;
+    await this.block.show(i);
+    if (gen !== this.gen || !this.playing) return;
+    const ready = this.cacheFor === this.block && this.cache.has(i);
+    if (!ready) ((this.busy = true), this.renderBar());
+    let clip;
+    try {
+      clip = await this.clip(i);
+    } catch (e) {
+      console.warn('natural voice', e);
+      if (gen !== this.gen) return;
+      this.busy = false;
+      toast('Não consegui usar a voz natural; voltei para a voz do Windows.', 'err', 5000);
+      setSetting({ ttsVoice: null });
+      this.renderBar();
+      return this.speak();
+    }
+    if (this.busy) ((this.busy = false), this.renderBar());
+    if (gen !== this.gen || !this.playing) return;
+    // prepare what comes next while this one plays
+    this.clip(i + 1);
+    this.clip(i + 2);
+    const ctx = (this.ctx ||= new AudioContext());
+    if (ctx.state === 'suspended') await ctx.resume();
+    const buf = ctx.createBuffer(1, clip.pcm.length, clip.sampleRate);
+    buf.copyToChannel(clip.pcm, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.onended = () => {
+      if (this.src !== src) return;
+      this.src = null;
+      if (gen !== this.gen || !this.playing) return;
+      this.i = i + 1;
+      this.speak();
+    };
+    this.src = src;
+    src.start(ctx.currentTime + 0.04);
+  }
+
   skip(dir) {
     if (!this.block) return;
+    this.stopAudio();
     this.i = Math.max(0, Math.min(this.block.sentences.length, this.i + dir));
     if (this.playing) this.speak();
     else this.block.show(Math.min(this.i, this.block.sentences.length - 1));
@@ -179,13 +305,18 @@ export class ReadAloud {
     this.rate = r;
     setSetting({ ttsRate: r });
     this.renderBar();
+    this.stopAudio();
     if (this.playing) this.speak();
   }
 
   stop() {
     this.gen++;
     this.playing = false;
+    this.busy = false;
     synth?.cancel();
+    this.stopAudio();
+    this.ctx?.close();
+    this.ctx = null;
     this.block?.clear();
     this.block = null;
     this.bar?.remove();
@@ -205,15 +336,17 @@ export class ReadAloud {
 
   renderBar() {
     if (!this.bar) return;
-    const v = this.voice();
+    const nid = this.neuralId();
+    const v = nid ? null : this.voice();
+    const label = nid ? this.nvoices.find((x) => x.id === nid)?.name : v ? shortName(v) : 'Voz';
     const b = (ic, title, fn, cls = '') => h('button.tts-btn', { title, onclick: fn, class: cls }, icon(ic));
     this.bar.replaceChildren(
-      h('span.tts-wave', { class: this.playing ? 'on' : '' }, h('i'), h('i'), h('i'), h('i')),
+      this.busy ? h('span.tts-wave.busy', { title: 'Preparando a voz…' }, h('span.spinner.sm')) : h('span.tts-wave', { class: this.playing ? 'on' : '' }, h('i'), h('i'), h('i'), h('i')),
       b('SkipBack', 'Frase anterior', () => this.skip(-1)),
       this.playing ? b('Pause', 'Pausar (L)', () => this.pause(), 'main') : b('Play', 'Continuar (L)', () => this.play(), 'main'),
       b('SkipForward', 'Próxima frase', () => this.skip(1)),
       h('button.tts-chip', { title: 'Velocidade', onclick: (e) => this.rateMenu(e.currentTarget) }, `${String(this.rate).replace('.', ',')}×`),
-      h('button.tts-chip.voice', { title: 'Voz', onclick: (e) => this.voiceMenu(e.currentTarget) }, icon('AudioLines'), h('span', {}, v ? shortName(v) : 'Voz')),
+      h('button.tts-chip.voice', { title: 'Voz', onclick: (e) => this.voiceMenu(e.currentTarget) }, icon(nid ? 'Sparkles' : 'AudioLines'), h('span', {}, this.dl ? `Baixando ${this.dl.name} ${this.dl.pct}%` : label)),
       b('X', 'Parar leitura', () => this.stop()),
     );
   }
@@ -225,21 +358,75 @@ export class ReadAloud {
     );
   }
 
-  voiceMenu(anchor) {
-    const cur = this.voice();
-    const list = voices();
-    showMenu(
-      anchor,
-      list.slice(0, 40).map((v) => ({
-        label: `${shortName(v)} · ${v.lang}${v.localService ? '' : ' (online)'}`,
-        icon: v === cur ? 'Check' : null,
-        onClick: () => {
-          setSetting({ ttsVoice: v.voiceURI });
-          this.renderBar();
-          if (this.playing) this.speak();
-        },
-      })),
-    );
+  async voiceMenu(anchor) {
+    await this.refreshVoices();
+    const nid = this.neuralId();
+    const cur = nid ? null : this.voice();
+    const choose = (value) => {
+      setSetting({ ttsVoice: value });
+      this.renderBar();
+      this.stopAudio();
+      if (this.playing) this.speak();
+    };
+    const natural = this.nvoices.map((v) => ({
+      label: `${v.name} · voz ${v.gender}`,
+      icon: v.id === nid ? 'Check' : v.installed ? 'Sparkles' : 'Download',
+      hint: v.installed ? '' : this.dl?.id === v.id ? `${this.dl.pct}%` : '≈ 60 MB',
+      onClick: () => (v.installed ? choose(`piper:${v.id}`) : this.download(v)),
+    }));
+    const installed = this.nvoices.filter((v) => v.installed);
+    const system = voices().slice(0, 30).map((v) => ({
+      label: `${shortName(v)} · ${v.lang}${v.localService ? '' : ' (online)'}`,
+      icon: v.voiceURI === cur?.voiceURI ? 'Check' : null,
+      onClick: () => choose(v.voiceURI),
+    }));
+    showMenu(anchor, [
+      natural.length && { header: 'Vozes naturais · funcionam sem internet' },
+      ...natural,
+      installed.length && {
+        label: 'Apagar voz baixada',
+        icon: 'Trash2',
+        submenu: installed.map((v) => ({
+          label: v.name,
+          onClick: async () => {
+            if (v.id === nid) choose(null);
+            await window.shelf.voices.remove(v.id);
+            await this.refreshVoices();
+            this.renderBar();
+            toast(`Voz ${v.name} apagada`);
+          },
+        })),
+      },
+      natural.length && system.length && { sep: true },
+      system.length && { header: 'Vozes do Windows' },
+      ...system,
+    ]);
+  }
+
+  async download(v) {
+    if (this.dl) return toast('Espere a outra voz terminar de baixar.');
+    this.dl = { id: v.id, name: v.name, pct: 0 };
+    this.renderBar();
+    const off = window.shelf.voices.onProgress((id, loaded, total) => {
+      if (id !== v.id || !this.dl) return;
+      this.dl.pct = Math.min(100, Math.round((loaded / total) * 100));
+      this.renderBar();
+    });
+    try {
+      await window.shelf.voices.download(v.id);
+      await this.refreshVoices();
+      setSetting({ ttsVoice: `piper:${v.id}` });
+      toast(`Voz ${v.name} pronta`);
+      loadVoice(v.id).catch(() => {});
+      this.stopAudio();
+      if (this.playing) this.speak();
+    } catch (e) {
+      toast(`Não consegui baixar a voz: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'err', 6000);
+    } finally {
+      off?.();
+      this.dl = null;
+      this.renderBar();
+    }
   }
 }
 
