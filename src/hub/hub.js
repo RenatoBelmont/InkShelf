@@ -348,8 +348,9 @@ export class Hub {
       : null;
     const shelfBtn = shelf && !this.query ? h('button.icon-btn.sm', { title: 'Opções da estante', onclick: (e) => shelfOptions(e.currentTarget, shelf, () => ((this.filter = 'all'), this.render())) }, icon('Ellipsis')) : null;
     const later = this.filter === 'later' && !this.query;
+    const fillBtn = this.filter === 'all' && !this.query && items.length ? h('button.icon-btn.sm', { title: 'Completar dados de todos os livros (sinopse, ano, capa) pelo Open Library', onclick: () => import('./book-meta.js').then((m) => m.fillAllBooks()) }, icon('BookOpenCheck')) : null;
     const laterBtn = later ? h('button.btn.sm.coral', { onclick: () => import('./articles.js').then((m) => m.addArticle()) }, icon('Link'), 'Salvar link') : null;
-    const head = h('div.section-head', { class: shelf ? 'shelf-head' : '', style: shelf ? { '--c': shelf.color } : null }, h('h2', {}, shelf ? icon('LibraryBig') : null, title, h('span.count', {}, items.length)), shelfBtn, laterBtn, inside, sort, docs ? null : viewSeg);
+    const head = h('div.section-head', { class: shelf ? 'shelf-head' : '', style: shelf ? { '--c': shelf.color } : null }, h('h2', {}, shelf ? icon('LibraryBig') : null, title, h('span.count', {}, items.length)), shelfBtn, laterBtn, fillBtn, inside, sort, docs ? null : viewSeg);
     let body;
     if (!items.length) {
       body = h(
@@ -470,6 +471,7 @@ export class Hub {
       { label: 'Mover para…', icon: 'FolderInput', submenu: this.moveMenu(it) },
       { sep: true },
       { label: 'Editar título e autor', icon: 'Type', onClick: () => this.editMeta(it) },
+      kindOf(it) === 'book' && !it.article ? { label: 'Completar dados do livro…', icon: 'BookOpenCheck', onClick: () => import('./book-meta.js').then((m) => m.openBookMeta(it)) } : null,
       { label: 'Trocar capa…', icon: 'Image', onClick: () => window.shelf.library.customCover(it.id) },
       it.customCover ? { label: 'Restaurar capa original', icon: 'RotateCcw', onClick: () => window.shelf.library.customCover(it.id, true) } : null,
       isReadable(it) ? { label: 'Gerar capa novamente', icon: 'RefreshCw', onClick: () => window.shelf.library.update(it.id, { metaDone: false, cover: null }) } : null,
@@ -570,13 +572,14 @@ export class Hub {
           big,
           h('h3', {}, displayTitle(it)),
           h('div.d-author', {}, it.author || it.name + it.ext),
-          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), h('button.type-chip.plain.kind-chip', { title: 'Mudar de lugar', onclick: (e) => showMenu(e.currentTarget, this.moveMenu(it)) }, icon(KINDS[kind].icon), kind === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : KINDS[kind].label), it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
+          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), h('button.type-chip.plain.kind-chip', { title: 'Mudar de lugar', onclick: (e) => showMenu(e.currentTarget, this.moveMenu(it)) }, icon(KINDS[kind].icon), kind === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : KINDS[kind].label), it.year ? h('span.type-chip.plain', { title: it.publisher || '' }, String(it.year)) : null, it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
           tags.length ? h('div.d-tags', {}, tags.map((t) => h('button.tag-chip', { title: 'Ver itens com esta etiqueta', onclick: () => this.filterTag(t) }, '#' + t))) : null,
           kind === 'bill' ? billBox(it) : null,
           isBook
             ? h('div.d-prog', {}, h('div.bar', {}, h('i', { style: { width: prog + '%' } })), h('span', {}, prog ? `${prog}% lido` : 'Ainda não aberto'))
             : null,
-          it.excerpt ? h('p.d-excerpt', {}, it.excerpt.slice(0, 180) + (it.excerpt.length > 180 ? '…' : '')) : null,
+          it.description ? descBox(it.description) : it.excerpt ? h('p.d-excerpt', {}, it.excerpt.slice(0, 180) + (it.excerpt.length > 180 ? '…' : '')) : null,
+          isBook && !it.olKey && !it.article && it.type !== 'comic' ? h('button.d-more-info', { onclick: () => import('./book-meta.js').then((m) => m.openBookMeta(it)) }, icon('Sparkles'), 'Buscar sinopse, ano e capa') : null,
           h(
             'div.d-actions',
             {},
@@ -622,6 +625,10 @@ export class Hub {
         row('Tamanho', fmtSize(it.size)),
         it.pages ? row('Páginas', String(it.pages)) : [],
         it.author ? row('Autor', it.author) : [],
+        it.year ? row('Ano', String(it.year)) : [],
+        it.publisher ? row('Editora', it.publisher) : [],
+        it.isbn ? row('ISBN', it.isbn) : [],
+        it.subjects?.length ? row('Assuntos', it.subjects.slice(0, 6).join(', ')) : [],
         isReadable(it) ? row('Progresso', prog ? `${prog}% lido` : 'Ainda não aberto') : [],
         row('Modificado', fmtDate(it.mtime)),
         row('Adicionado', it.addedAt ? fmtDate(it.addedAt) : '—'),
@@ -760,3 +767,11 @@ const ILLO = {
 };
 
 export { ic, esc };
+
+/** A synopsis that opens to full length on click. */
+function descBox(text) {
+  const long = text.length > 260;
+  const p = h('p.d-excerpt.d-desc', { title: long ? 'Clique para ler tudo' : '' }, long ? text.slice(0, 240).replace(/\s+\S*$/, '') + '…' : text);
+  if (long) p.addEventListener('click', () => p.classList.contains('open') ? ((p.textContent = text.slice(0, 240).replace(/\s+\S*$/, '') + '…'), p.classList.remove('open')) : ((p.textContent = text), p.classList.add('open')));
+  return p;
+}

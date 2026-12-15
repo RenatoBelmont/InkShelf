@@ -431,6 +431,14 @@ async function docxPage(p) {
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   });
+  ipcMain.handle('ol:search', async (_e, q) => (await import('./openlib.mjs')).search(q));
+  ipcMain.handle('ol:details', async (_e, key) => (await import('./openlib.mjs')).details(key));
+  ipcMain.handle('ol:cover', async (_e, id, url) => {
+    const file = await (await import('./openlib.mjs')).downloadCover(url, library.coversDir, id);
+    const old = library.items[id]?.customCover;
+    if (old && old.startsWith(library.coversDir)) fs.promises.unlink(old).catch(() => {});
+    return library.update(id, { customCover: file });
+  });
   ipcMain.handle('comic:info', async (_e, file) => (await import('./comic.mjs')).comicInfo(file));
   ipcMain.handle('comic:page', async (_e, file, i) => (await import('./comic.mjs')).comicPage(file, i));
   ipcMain.handle('comic:close', async (_e, file) => (await import('./comic.mjs')).closeComic(file));

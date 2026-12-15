@@ -11,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 
-const USER_FIELDS = ['favorite', 'tags', 'shelves', 'paid', 'kindManual', 'title', 'author'];
+const USER_FIELDS = ['favorite', 'tags', 'shelves', 'paid', 'kindManual', 'title', 'author', 'description', 'year', 'publisher', 'isbn', 'subjects'];
 const READ_FIELDS = ['progress', 'position', 'lastOpened', 'pages'];
 const KEEP_BACKUPS = 10;
 
