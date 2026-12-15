@@ -239,8 +239,16 @@ export class PdfReader extends ReaderBase {
     this.views.clear();
   }
 
+  onActivate() {
+    super.onActivate();
+    if (this.needsLayout) requestAnimationFrame(() => this.onResize());
+  }
+
   onResize() {
     if (!this.pdf) return;
+    // a hidden tab measures 0×0: lay it out again once it is shown
+    if (!this.stage.clientWidth || !this.stage.clientHeight) return void (this.needsLayout = true);
+    this.needsLayout = false;
     if (this.mode === 'scroll') this.layoutScroll(true);
     else if (this.mode === 'flip') this.applyMode();
     else this.showSpread(this.current, 0);
@@ -405,8 +413,9 @@ export class PdfReader extends ReaderBase {
 
   // ----- Realistic 3D book (StPageFlip) -----
   setupFlip() {
-    const W = this.stage.clientWidth - 90;
-    const H = this.stage.clientHeight - 60;
+    if (!this.stage.clientWidth || !this.stage.clientHeight) return void (this.needsLayout = true);
+    const W = Math.max(200, this.stage.clientWidth - 90);
+    const H = Math.max(200, this.stage.clientHeight - 60);
     const ratio = this.base.w / this.base.hgt;
     let ph = H;
     let pw = ph * ratio;
@@ -414,8 +423,8 @@ export class PdfReader extends ReaderBase {
       pw = W / 2;
       ph = pw / ratio;
     }
-    pw = Math.floor(pw);
-    ph = Math.floor(ph);
+    pw = Math.max(50, Math.floor(pw));
+    ph = Math.max(50, Math.floor(ph));
     this.flipScale = pw / this.base.w;
     const holder = h('div.flip-holder');
     const book = h('div.flip-book');
