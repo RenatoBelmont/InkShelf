@@ -39,6 +39,7 @@ export class ComicReader extends ReaderBase {
     this.toolsCol.querySelectorAll('[data-tool="select"], [data-tool="highlight"]').forEach((b) => b.remove());
     this.toolColor.remove();
     this.ttsBtn.remove();
+    this.aidsBtn.remove();
     this.mode = state.settings.comicMode || 'single';
     this.modeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === this.mode));
     this.fitWidth = !!state.settings.comicFitWidth;
@@ -384,7 +385,7 @@ export class ComicReader extends ReaderBase {
       this.layout();
       return;
     }
-    if (!e.ctrlKey && /^[ltLT]$/.test(k)) return;
+    if (!e.ctrlKey && /^[ltrLTR]$/.test(k)) return;
     super.onKey(e);
   }
 

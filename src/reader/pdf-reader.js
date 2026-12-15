@@ -475,6 +475,7 @@ export class PdfReader extends ReaderBase {
     this.saveProgress({ progress: Math.min(1, readTo / this.n), position: p, lastOpened: Date.now() });
     this.ann.position = p;
     this.tracker?.pages(this.mode === 'spread' ? this.spreadOf(p).filter(Boolean) : [p]);
+    this.onPageChange?.(p);
   }
   next() {
     if (this.mode === 'flip') return this.flip?.flipNext();
@@ -801,6 +802,7 @@ export class PdfReader extends ReaderBase {
 
   destroy() {
     this.dead = true;
+    this.speed?.close();
     this.tts.stop();
     this.tracker?.stop();
     this.ro?.disconnect();

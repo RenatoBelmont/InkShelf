@@ -95,6 +95,7 @@ export class ReaderBase {
       tool('highlight', 'Highlighter', 'Grifar ao selecionar'),
       (this.toolColor = h('button.r-tool.color', { title: 'Cor do grifo', onclick: (e) => this.pickColor(e.currentTarget) }, h('i', { style: { background: this.hlColor } }))),
       (this.ttsBtn = h('button.r-tool', { title: 'Ler em voz alta (L)', onclick: () => this.tts.toggle() }, icon('AudioLines'))),
+      (this.aidsBtn = h('button.r-tool', { title: 'Ajudas de leitura: régua, leitura dinâmica, letra para dislexia', onclick: (e) => this.aidsMenu(e.currentTarget) }, icon('Glasses'))),
       this.extraTools?.() || null,
     );
     const body = h('div.r-body', {}, this.side, h('div.r-stage-wrap', {}, this.stage), this.toolsCol);
@@ -144,6 +145,10 @@ export class ReaderBase {
       if (e.target === this.stage || e.target.closest?.('input, textarea')) return;
       this.onKey(e);
     });
+  }
+
+  aidsMenu(anchor) {
+    import('./aids.js').then((m) => (m.ensureReadingFonts(), m.aidsMenu(this, anchor)));
   }
 
   onTtsChange(on) {
@@ -253,6 +258,11 @@ export class ReaderBase {
     } else if (e.ctrlKey && k.toLowerCase() === 'f') {
       e.preventDefault();
       this.openSide('search');
+    } else if ((k === 'ArrowDown' || k === 'ArrowUp') && this.ruler?.on && this.mode !== 'scroll') {
+      e.preventDefault();
+      this.ruler.step(k === 'ArrowDown' ? 1 : -1);
+    } else if (k.toLowerCase() === 'r' && !e.ctrlKey && !e.altKey) {
+      import('./aids.js').then((m) => m.toggleRuler(this));
     } else if (k.toLowerCase() === 'b' && !e.ctrlKey) {
       this.toggleBookmark();
     } else if (k.toLowerCase() === 'h' && !e.ctrlKey) {

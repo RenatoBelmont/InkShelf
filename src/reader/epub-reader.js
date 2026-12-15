@@ -3,6 +3,7 @@ import { h, icon, debounce, toast, showMenu, esc } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { ReaderBase } from './reader-base.js';
 import { domSentences } from './tts.js';
+import { ensureReadingFonts, READ_FONTS } from './aids.js';
 
 const THEMES = {
   paper: { color: '#1f1a17', bg: '#fcf3e1' },
@@ -17,6 +18,9 @@ const FONTS = [
   ["'Segoe UI', system-ui, sans-serif", 'Segoe UI'],
   ['Verdana, sans-serif', 'Verdana'],
   ["Consolas, 'Courier New', monospace", 'Mono'],
+  ["'OpenDyslexic', sans-serif", 'OpenDyslexic (dislexia)'],
+  ["'Atkinson Hyperlegible', sans-serif", 'Atkinson Hyperlegible'],
+  ["'Lexend', sans-serif", 'Lexend'],
 ];
 const ZOOMS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75, 2];
 
@@ -105,6 +109,8 @@ export class EpubReader extends ReaderBase {
     this.rendition.on('keyup', (e) => this.onKey(e));
     this.rendition.hooks.content.register((contents) => {
       const doc = contents.document;
+      ensureReadingFonts(doc);
+      doc.addEventListener('mousemove', (e) => this.ruler?.fromFrame(e, contents.window.frameElement), { passive: true });
       const st = doc.createElement('style');
       st.textContent = 'html.hand, html.hand * { user-select: none !important; -webkit-user-select: none !important; -webkit-user-drag: none !important; cursor: grab; } html.hand.grabbing * { cursor: grabbing; }';
       doc.head.append(st);
@@ -176,6 +182,9 @@ export class EpubReader extends ReaderBase {
     if (this.font) this.rendition.themes.override('font-family', this.font, true);
     else this.rendition.themes.override('font-family', '');
     this.rendition.themes.override('line-height', String(this.lineHeight), true);
+    const spaced = !!state.settings.readSpacing;
+    this.rendition.themes.override('letter-spacing', spaced ? '0.05em' : '', spaced);
+    this.rendition.themes.override('word-spacing', spaced ? '0.16em' : '', spaced);
     this.updateZoomLabel();
   }
 
@@ -193,7 +202,23 @@ export class EpubReader extends ReaderBase {
     this.applyTypography();
   }
 
+  /** Reading aids menu: which reading font is on, and switching to one. */
+  readFont() {
+    return READ_FONTS.find(([fam]) => this.font.includes(`'${fam}'`))?.[0] || '';
+  }
+
+  setReadFont(fam) {
+    this.font = fam ? `'${fam}', sans-serif` : '';
+    setSetting({ epubFont: this.font });
+    this.applyTypography();
+  }
+
+  applyReadSpacing() {
+    this.applyTypography();
+  }
+
   typeMenu(anchor) {
+    ensureReadingFonts();
     showMenu(
       anchor,
       [
@@ -636,6 +661,7 @@ export class EpubReader extends ReaderBase {
   }
 
   destroy() {
+    this.speed?.close();
     this.tts.stop();
     this.tracker?.stop();
     this.ro?.disconnect();
