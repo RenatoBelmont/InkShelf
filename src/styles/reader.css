@@ -1605,3 +1605,33 @@ body:has(.signer) .modal-back { z-index: 960; }
 .rf-nav { display: flex; justify-content: space-between; margin-top: 1.6em; font-size: 14px; }
 .reader.reflow-on .r-card .r-seg,
 .reader.reflow-on .r-zoom { opacity: 0.4; pointer-events: none; }
+
+/* ---------- split screen: a reader in half the window ---------- */
+.views.split .view.pane-a,
+.views.split .view.pane-b {
+  container: pane / inline-size;
+}
+@container pane (max-width: 900px) {
+  .r-seg span { display: none; }
+  .r-search { width: auto; flex: 0 1 200px; min-width: 44px; }
+  .r-search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .r-info { display: none; }
+  .r-bottom { grid-template-columns: 60px minmax(0, auto) minmax(0, 1fr); gap: 10px; }
+  .r-right { gap: 2px; }
+}
+@container pane (max-width: 720px) {
+  .r-search span { display: none; }
+  .r-search { flex: none; width: 44px; justify-content: center; padding: 0; }
+  .r-zoom, .r-card-sep { display: none; }
+  .r-meta { display: none; }
+  .r-left { display: none; }
+  .r-bottom { grid-template-columns: minmax(0, auto) minmax(0, 1fr); padding: 0 12px; }
+}
+@container pane (max-width: 560px) {
+  .reader.side-open .r-body { grid-template-columns: 240px minmax(0, 1fr) 64px; }
+}
+@container pane (max-width: 520px) {
+  .r-card { display: none; }
+  .r-bottom .r-right { display: none; }
+  .r-bottom { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+}

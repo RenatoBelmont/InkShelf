@@ -459,6 +459,7 @@ export class Hub {
     this.select(it.id);
     showMenu({ x: e.clientX, y: e.clientY }, [
       { label: 'Abrir', icon: 'BookOpen', onClick: () => actions.openItem(it) },
+      { label: 'Abrir ao lado', icon: 'Columns2', onClick: () => actions.openBeside(it.path) },
       { label: it.favorite ? 'Remover dos favoritos' : 'Favoritar', icon: 'Heart', onClick: () => this.toggleFav(it) },
       kindOf(it) === 'bill' && it.bill?.line ? { label: 'Copiar linha digitável', icon: 'Barcode', onClick: () => copyLine(it) } : null,
       kindOf(it) === 'bill' && it.bill?.type !== 'comprovante' ? { label: it.paid ? 'Marcar como não paga' : 'Marcar como paga', icon: it.paid ? 'CircleDashed' : 'CircleCheck', onClick: () => window.shelf.library.update(it.id, { paid: !it.paid }) } : null,

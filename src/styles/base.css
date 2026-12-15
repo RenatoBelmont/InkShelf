@@ -479,6 +479,74 @@ svg.lucide {
   display: block;
 }
 
+/* split screen: two tabs side by side */
+.views.split .view.pane-a {
+  right: calc(100% - var(--split, 50%) + 3px);
+}
+.views.split .view.pane-b {
+  left: calc(var(--split, 50%) + 3px);
+}
+.views.split .view.pane-a,
+.views.split .view.pane-b {
+  overflow: hidden;
+}
+.views.split .view.pane-a::after,
+.views.split .view.pane-b::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 0;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--purple);
+  opacity: 0;
+  z-index: 50;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.views.split .view.focused::after {
+  opacity: 0.85;
+}
+.views.resizing .view {
+  pointer-events: none;
+  user-select: none;
+}
+.split-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--split, 50%) - 4px);
+  width: 8px;
+  z-index: 30;
+  cursor: col-resize;
+}
+.split-divider[hidden] {
+  display: none;
+}
+.split-divider::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 2px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 2px;
+  background: var(--line-2);
+  transition: background 0.15s, height 0.15s, margin 0.15s;
+}
+.split-divider:hover::after,
+.views.resizing .split-divider::after {
+  background: var(--purple);
+  height: 88px;
+  margin-top: -44px;
+}
+.tab.paired {
+  background: color-mix(in srgb, var(--frame) 55%, transparent);
+  color: var(--text);
+}
+
 /* ============ Buttons & inputs ============ */
 .btn {
   display: inline-flex;

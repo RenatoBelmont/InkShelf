@@ -6,7 +6,7 @@ import './styles/editor.css';
 import './styles/settings.css';
 import './styles/story.css';
 
-import { h, icon, confirm, toast, pathUtil, closeMenu } from './ui/ui.js';
+import { h, icon, confirm, toast, pathUtil, closeMenu, showMenu } from './ui/ui.js';
 import { state, emit, on, setSetting, effectiveDark } from './lib/state.js';
 import { actions } from './lib/actions.js';
 import { Hub } from './hub/hub.js';
@@ -21,6 +21,9 @@ const kindOf = (p) => {
 
 const tabs = [];
 let active = null;
+/** Two tabs side by side: { a, b } (left, right); `active` is the one being used. */
+let split = null;
+let lastActive = null;
 let tabSeq = 0;
 let els = {};
 
@@ -62,6 +65,15 @@ function buildShell() {
     railBtn('settings', 'Configurações', icon('Settings'), () => actions.openSettings()),
     themeToggle(),
   );
+  els.divider = h('div.split-divider', { hidden: true, title: 'Arraste para ajustar · clique duplo para dividir ao meio' });
+  setupDivider();
+  els.views.append(els.divider);
+  // in a split, the pane clicked becomes the one in use
+  els.views.addEventListener('pointerdown', (e) => {
+    if (!split) return;
+    const t = [split.a, split.b].find((x) => x.view.contains(e.target));
+    if (t && t !== active) activate(t);
+  }, true);
   const shell = h('div.shell', {}, els.rail, els.views);
   els.drop = h('div.drop-overlay', {}, h('div', {}, icon('BookPlus'), 'Solte para adicionar à estante'));
   app.append(titlebar, shell);
@@ -98,7 +110,7 @@ function tabDot(kind) {
 
 function renderTabEl(tab) {
   const el = tab.el;
-  el.className = 'tab' + (tab === active ? ' active' : '') + (tab.dirty ? ' dirty' : '') + (tab.kind === 'hub' ? ' home' : '');
+  el.className = 'tab' + (tab === active ? ' active' : '') + (split && tab !== active && (tab === split.a || tab === split.b) ? ' paired' : '') + (tab.dirty ? ' dirty' : '') + (tab.kind === 'hub' ? ' home' : '');
   el.title = tab.path || tab.title;
   if (tab.kind === 'hub') {
     el.replaceChildren(icon('LibraryBig'), h('span.tab-title', {}, 'Estante'));
@@ -118,6 +130,7 @@ function addTab(kind, { path = null, title = '' } = {}) {
   tab.el = h('div.tab', {
     onclick: () => activate(tab),
     onauxclick: (e) => e.button === 1 && tab.kind !== 'hub' && closeTab(tab),
+    oncontextmenu: (e) => (e.preventDefault(), tabMenu(tab)),
   });
   els.tabs.append(tab.el);
   tabs.push(tab);
@@ -140,11 +153,16 @@ function activate(tab) {
   if (tab.pendingLoad) requestAnimationFrame(() => loadTab(tab));
   closeMenu();
   const prev = active;
-  active = tab;
-  for (const t of tabs) {
-    t.view.classList.toggle('active', t === tab);
-    renderTabEl(t);
+  // a tab chosen while the screen is split takes the place of the pane in use
+  if (split && tab !== split.a && tab !== split.b) {
+    if (prev === split.a) split.a = tab;
+    else split.b = tab;
+    if (split.a === split.b) split = null;
   }
+  if (prev && prev !== tab) lastActive = prev;
+  active = tab;
+  layoutViews();
+  for (const t of tabs) renderTabEl(t);
   if (prev !== tab) tab.inst?.onActivate?.();
   if (tab.kind !== 'hub' || prev?.kind !== 'hub') updateRail();
   tab.el.scrollIntoView({ inline: 'nearest' });
@@ -168,6 +186,13 @@ async function closeTab(tab, { force = false } = {}) {
   tab.view.remove();
   tab.el.remove();
   tabs.splice(idx, 1);
+  if (lastActive === tab) lastActive = null;
+  if (split && (split.a === tab || split.b === tab)) {
+    const other = split.a === tab ? split.b : split.a;
+    split = null;
+    if (active === tab) return activate(other), saveSession(), true;
+    layoutViews();
+  }
   if (active === tab) activate(tabs[Math.min(idx, tabs.length - 1)] || tabs[0]);
   saveSession();
   return true;
@@ -175,9 +200,98 @@ async function closeTab(tab, { force = false } = {}) {
 
 function saveSession() {
   if (!state.ready) return;
-  const list = tabs.filter((t) => (t.path && t.kind !== 'hub') || t.kind === 'settings').map((t) => ({ kind: t.kind, path: t.path }));
-  const act = active && active.kind !== 'hub' ? tabs.filter((t) => (t.path && t.kind !== 'hub') || t.kind === 'settings').indexOf(active) : -1;
-  setSetting({ session: { tabs: list, active: act } });
+  const kept = tabs.filter((t) => (t.path && t.kind !== 'hub') || t.kind === 'settings');
+  const list = kept.map((t) => ({ kind: t.kind, path: t.path }));
+  const act = active && active.kind !== 'hub' ? kept.indexOf(active) : -1;
+  // the hub is -2 in a saved split
+  const at = (t) => (t.kind === 'hub' ? -2 : kept.indexOf(t));
+  const sp = split ? [at(split.a), at(split.b)] : null;
+  setSetting({ session: { tabs: list, active: act, split: sp && !sp.includes(-1) ? sp : null } });
+}
+
+// ---------------- split screen ----------------
+function layoutViews() {
+  if (split && !(tabs.includes(split.a) && tabs.includes(split.b) && split.a !== split.b)) split = null;
+  els.views.classList.toggle('split', !!split);
+  els.views.style.setProperty('--split', `${(state.settings.splitRatio || 0.5) * 100}%`);
+  els.divider.hidden = !split;
+  for (const t of tabs) {
+    const side = split ? (t === split.a ? 'a' : t === split.b ? 'b' : '') : '';
+    t.view.classList.toggle('pane-a', side === 'a');
+    t.view.classList.toggle('pane-b', side === 'b');
+    t.view.classList.toggle('focused', !!side && t === active);
+    t.view.classList.toggle('active', side ? true : t === active);
+    if (side && t.pendingLoad) requestAnimationFrame(() => t.pendingLoad && loadTab(t));
+  }
+}
+
+/** Shows `other` beside the tab in use (or `active` beside it when it is already the one in use). */
+function splitWith(other, { left = null } = {}) {
+  const keep = left || (other === active ? lastActive : active);
+  if (!other || !keep || keep === other || !tabs.includes(keep)) return toast('Abra outra aba para ver as duas lado a lado.', 'info');
+  split = { a: keep, b: other };
+  activate(other);
+}
+function unsplit() {
+  if (!split) return;
+  split = null;
+  activate(active);
+}
+actions.splitWith = splitWith;
+actions.unsplit = unsplit;
+/** Opens a file in the right half, keeping what is on screen in the left. */
+actions.openBeside = async (p) => {
+  // from the shelf, the file goes beside the tab that was open before it
+  const keep = active?.kind === 'hub' && !split && lastActive && tabs.includes(lastActive) ? lastActive : active;
+  const tab = await actions.openPath(p, { activateTab: false });
+  if (!tab) return;
+  if (tab === keep) return activate(tab);
+  if (split && (tab === split.a || tab === split.b)) return activate(tab);
+  split = { a: keep, b: tab };
+  activate(tab);
+};
+
+function tabMenu(tab) {
+  const inSplit = split && (tab === split.a || tab === split.b);
+  const items = [];
+  if (inSplit) {
+    items.push({ label: 'Trocar os lados', icon: 'ArrowLeftRight', onClick: () => ((split = { a: split.b, b: split.a }), activate(active)) });
+    items.push({ label: 'Voltar para uma aba só', icon: 'Square', hint: 'Ctrl+\\', onClick: () => unsplit() });
+  } else {
+    const keep = tab === active ? lastActive : active;
+    if (keep && tabs.includes(keep) && keep !== tab) items.push({ label: tab === active ? `Ver ao lado de “${short(keep.title)}”` : 'Abrir ao lado', icon: 'Columns2', hint: tab === active ? 'Ctrl+\\' : '', onClick: () => splitWith(tab, { left: keep }) });
+  }
+  if (tab.kind !== 'hub') {
+    if (items.length) items.push({ sep: true });
+    items.push({ label: 'Fechar', icon: 'X', hint: 'Ctrl+W', onClick: () => closeTab(tab) });
+    items.push({ label: 'Fechar as outras', icon: 'ListX', onClick: async () => { for (const t of tabs.filter((x) => x !== tab && x.kind !== 'hub')) if (!(await closeTab(t))) break; } });
+  }
+  if (items.length) showMenu(tab.el, items);
+}
+const short = (t) => (t.length > 28 ? t.slice(0, 27) + '…' : t);
+
+function setupDivider() {
+  const d = els.divider;
+  d.addEventListener('dblclick', () => (setSetting({ splitRatio: 0.5 }), layoutViews()));
+  d.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    d.setPointerCapture(e.pointerId);
+    els.views.classList.add('resizing');
+    const box = els.views.getBoundingClientRect();
+    let ratio = state.settings.splitRatio || 0.5;
+    const move = (ev) => {
+      ratio = Math.min(0.7, Math.max(0.3, (ev.clientX - box.left) / box.width));
+      els.views.style.setProperty('--split', `${ratio * 100}%`);
+    };
+    const up = () => {
+      d.removeEventListener('pointermove', move);
+      els.views.classList.remove('resizing');
+      setSetting({ splitRatio: Math.round(ratio * 1000) / 1000 });
+    };
+    d.addEventListener('pointermove', move);
+    d.addEventListener('pointerup', up, { once: true });
+    d.addEventListener('lostpointercapture', up, { once: true });
+  });
 }
 
 // ---------------- actions ----------------
@@ -401,6 +515,7 @@ function setupKeys() {
     if (k === 'n' && !e.shiftKey) (e.preventDefault(), actions.newDocument());
     else if (k === 'o') (e.preventDefault(), actions.openDialog());
     else if (k === 'w') (e.preventDefault(), active && closeTab(active));
+    else if (e.key === '\\' || e.code === 'Backslash' || e.code === 'IntlBackslash') (e.preventDefault(), split ? unsplit() : splitWith(active));
     else if (k === ',') (e.preventDefault(), actions.openSettings());
     else if (k === 'p' && active?.inst?.printDialog) (e.preventDefault(), active.inst.printDialog());
     else if (k === 'tab') {
@@ -495,7 +610,12 @@ async function boot() {
   }
   const target = sess.active >= 0 ? restored[sess.active] : null;
   state.ready = true;
-  activate(target && tabs.includes(target) ? target : hubTab);
+  const sp = sess.split;
+  const pick = (i) => (i === -2 ? hubTab : restored[i]);
+  if (sp && pick(sp[0]) && pick(sp[1]) && pick(sp[0]) !== pick(sp[1])) {
+    split = { a: pick(sp[0]), b: pick(sp[1]) };
+    activate(target === split.a || target === split.b ? target : split.b);
+  } else activate(target && tabs.includes(target) ? target : hubTab);
 
   const files = await window.shelf.app.takeOpenFiles();
   for (const f of files) await actions.openPath(f);
