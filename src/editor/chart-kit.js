@@ -278,6 +278,7 @@ class Ctx {
   constructor(g) {
     this.g = g;
     this.T = theme(g.style);
+    if (Array.isArray(g.palette) && g.palette.length) this.T = { ...this.T, palette: g.palette }; // e.g. a dashboard giving a series its own color
     this.W = g.w || 600;
     this.H = g.h || 340;
     this.defs = [];

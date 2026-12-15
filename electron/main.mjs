@@ -452,6 +452,8 @@ async function docxPage(p) {
   ipcMain.handle('stats:get', () => stats().get());
   ipcMain.handle('stats:log', (_e, entry) => stats().log(entry));
   ipcMain.handle('stats:finish', (_e, id, info) => stats().finish(id, info));
+  ipcMain.handle('stats:write', (_e, entry) => stats().logWriting(entry));
+  ipcMain.handle('stats:focus', (_e, entry) => stats().logFocus(entry));
   ipcMain.handle('stats:goal', (_e, goal) => stats().setGoal(goal));
   app.on('will-quit', () => statsStore?.flush());
 

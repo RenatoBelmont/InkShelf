@@ -1,5 +1,5 @@
 import { h, icon, modal, toast } from '../ui/ui.js';
-import { state } from '../lib/state.js';
+import { state, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { chartSvg, chartDefaults } from '../editor/chart-kit.js';
 import { displayTitle } from './books.js';
@@ -36,7 +36,9 @@ export async function renderStats(el, hub) {
   const data = await window.shelf.stats.get();
   const period = hub.statsPeriod || 30;
   const days = data.days || {};
-  const goal = data.goal || { pages: 20, minutes: 30, books: 12 };
+  const goal = { pages: 20, minutes: 30, books: 12, ...(data.goal || {}) };
+  goal.words = state.settings.writingGoal ?? goal.words ?? 500;
+  const W_ = data.writing || {};
   const today = new Date();
   const tk = dayKey(today);
   const T = days[tk] || { min: 0, pages: 0, items: {} };
@@ -59,12 +61,22 @@ export async function renderStats(el, hub) {
     }
   }
 
+  // writing streak: days with words written, ending today (or yesterday)
+  const wrote = (k) => (W_[k]?.words || 0) > 0;
+  let wStreak = 0;
+  for (let d = wrote(tk) ? today : addDays(today, -1); wrote(dayKey(d)); d = addDays(d, -1)) wStreak++;
+  const wToday = W_[tk]?.words || 0;
+
   // the period's days
   const span = [];
   for (let i = period - 1; i >= 0; i--) span.push(addDays(today, -i));
   const inSpan = span.map((d) => days[dayKey(d)] || { min: 0, pages: 0, items: {} });
   const pagesP = inSpan.reduce((a, x) => a + x.pages, 0);
   const minP = inSpan.reduce((a, x) => a + x.min, 0);
+  const wSpan = span.map((d) => W_[dayKey(d)] || { words: 0, min: 0, focus: 0 });
+  const wordsP = wSpan.reduce((a, x) => a + (x.words || 0), 0);
+  const focusP = wSpan.reduce((a, x) => a + (x.focus || 0), 0);
+  const hasWriting = Object.keys(W_).length > 0;
   const year = today.getFullYear();
   const finished = Object.entries(data.finished || {}).filter(([, f]) => f.date?.startsWith(String(year)));
   // books finished before the log existed still count in the shelf
@@ -76,20 +88,20 @@ export async function renderStats(el, hub) {
   const head = h(
     'div.sv-head',
     {},
-    h('div', {}, h('h2', {}, 'Painel de leitura'), h('p', {}, 'Tempo e páginas contam sozinhos enquanto você lê no InkShelf.')),
+    h('div', {}, h('h2', {}, 'Painel de leitura e escrita'), h('p', {}, 'Tempo, páginas e palavras contam sozinhos enquanto você lê e escreve no InkShelf.')),
     h('div.seg', {}, PERIODS.map(([n, l]) => h('button', { class: n === period ? 'on' : '', onclick: () => ((hub.statsPeriod = n), renderStats(el, hub)) }, l))),
     h('button.btn.ghost', { onclick: () => goalDialog(goal).then((g) => g && renderStats(el, hub)) }, icon('Target'), 'Metas'),
   );
 
-  if (!keys.length && !finished.length) {
+  if (!keys.length && !finished.length && !hasWriting) {
     el.replaceChildren(
       head,
       h(
         'div.sv-empty',
         {},
         icon('ChartNoAxesColumnIncreasing'),
-        h('b', {}, 'Ainda não há leituras registradas'),
-        h('p', {}, 'Abra um PDF ou EPUB e leia: o tempo, as páginas e a sua sequência de dias aparecem aqui.'),
+        h('b', {}, 'Ainda não há leituras nem textos registrados'),
+        h('p', {}, 'Abra um PDF ou EPUB e leia, ou escreva no editor: o tempo, as páginas, as palavras e as suas sequências de dias aparecem aqui.'),
         h('button.btn.coral', { onclick: () => hub.setFilter('reading') }, icon('BookOpen'), 'Continuar lendo'),
       ),
     );
@@ -112,9 +124,11 @@ export async function renderStats(el, hub) {
   let labels;
   let pagesSeries;
   let minSeries;
+  let wordsSeries;
   if (period <= 30) {
     labels = span.map((d) => (period <= 7 ? WD[d.getDay()] : String(d.getDate())));
     pagesSeries = inSpan.map((x) => x.pages);
+    wordsSeries = wSpan.map((x) => x.words || 0);
     minSeries = inSpan.map((x) => Math.round(x.min));
   } else {
     const months = [];
@@ -122,9 +136,14 @@ export async function renderStats(el, hub) {
     labels = months.map((m) => m.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''));
     const sum = (m, f) => Object.entries(days).filter(([k]) => k.startsWith(`${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`)).reduce((a, [, x]) => a + f(x), 0);
     pagesSeries = months.map((m) => sum(m, (x) => x.pages));
+    const sumW = (m) => Object.entries(W_).filter(([k]) => k.startsWith(`${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`)).reduce((a, [, x]) => a + (x.words || 0), 0);
+    wordsSeries = months.map(sumW);
     minSeries = months.map((m) => Math.round(sum(m, (x) => x.min)));
   }
   const pagesChart = chart({ type: 'column', title: period <= 30 ? 'Páginas por dia' : 'Páginas por mês', labels, series: [{ name: 'Páginas', values: pagesSeries }], legend: false }, half, 300);
+  const wordsChart = hasWriting
+    ? chart({ type: 'column', title: period <= 30 ? 'Palavras escritas por dia' : 'Palavras escritas por mês', labels, series: [{ name: 'Palavras', values: wordsSeries }], legend: false, palette: PLUM }, half, 300)
+    : h('div.sv-card.sv-note', {}, h('b', {}, 'Palavras escritas'), h('p', {}, 'Escreva em um documento ou história no editor: as palavras do dia aparecem aqui, ao lado das páginas lidas. Defina a meta diária em Metas.'));
   const timeChart = chart({ type: 'area', title: period <= 30 ? 'Minutos por dia' : 'Horas por mês', labels, series: [{ name: period <= 30 ? 'Minutos' : 'Horas', values: period <= 30 ? minSeries : minSeries.map((m) => Math.round((m / 60) * 10) / 10) }], legend: false, highlight: 'none' }, half, 300);
 
   // 3. habits: the last 12 weeks, one column per week, one row per weekday
@@ -152,8 +171,8 @@ export async function renderStats(el, hub) {
     {
       type: 'goals',
       title: 'Metas',
-      labels: [`Páginas hoje (${T.pages}/${goal.pages})`, `Minutos hoje (${Math.round(T.min)}/${goal.minutes})`, `Livros em ${year} (${finished.length}/${goal.books})`],
-      series: [{ name: '%', values: [Math.min(100, Math.round((T.pages / goal.pages) * 100)), Math.min(100, Math.round((T.min / goal.minutes) * 100)), Math.min(100, Math.round((finished.length / goal.books) * 100))] }],
+      labels: [`Páginas hoje (${T.pages}/${goal.pages})`, `Minutos hoje (${Math.round(T.min)}/${goal.minutes})`, `Palavras hoje (${wToday}/${goal.words})`, `Livros em ${year} (${finished.length}/${goal.books})`],
+      series: [{ name: '%', values: [Math.min(100, Math.round((T.pages / goal.pages) * 100)), Math.min(100, Math.round((T.min / goal.minutes) * 100)), Math.min(100, Math.round((wToday / Math.max(1, goal.words)) * 100)), Math.min(100, Math.round((finished.length / goal.books) * 100))] }],
     },
     half,
     300,
@@ -203,9 +222,13 @@ export async function renderStats(el, hub) {
     h('div.sv-facts', {}, fact('Flame', 'Maior sequência', `${best} ${best === 1 ? 'dia' : 'dias'}`), fact('Clock', 'Tempo no período', fmtMin(minP)), fact('BookOpen', 'Média por dia', `${avgPages.toFixed(avgPages < 10 ? 1 : 0).replace('.', ',')} págs.`)),
   );
 
-  el.replaceChildren(head, tiles, h('div.sv-grid', {}, pagesChart, timeChart, heat, goals, donut, doneList));
+  const wTiles = hasWriting
+    ? chart({ type: 'stats', title: '', labels: ['Palavras hoje', 'Dias seguidos escrevendo', `Palavras (${PERIODS.find((p) => p[0] === period)[1]})`, 'Minutos de foco'], series: [{ name: 'Total', values: [wToday, wStreak, wordsP, Math.round(focusP)] }], palette: PLUM }, W, 150)
+    : null;
+  el.replaceChildren(head, tiles, wTiles, h('div.sv-grid', {}, pagesChart, wordsChart, timeChart, heat, goals, donut, doneList));
 }
 
+const PLUM = ['#AA85D5', '#82A9E8', '#F2A0C4', '#7CCBC2', '#FF8D7D', '#FFBD75', '#8BC69D', '#D6B38A'];
 const short = (t) => (t.length > 16 ? t.slice(0, 15).trimEnd() + '…' : t);
 const fact = (ic, label, value) => h('div.sv-fact', {}, icon(ic), h('small', {}, label), h('b', {}, value));
 
@@ -214,14 +237,17 @@ async function goalDialog(goal) {
   const p = num(goal.pages, 1, 1000);
   const m = num(goal.minutes, 1, 1440);
   const b = num(goal.books, 1, 500);
+  const w = num(state.settings.writingGoal ?? goal.words ?? 500, 0, 20000);
   const r = await modal({
-    title: 'Metas de leitura',
+    title: 'Metas de leitura e escrita',
     icon: 'Target',
-    body: h('div.sv-goals', {}, h('label', {}, 'Páginas por dia', p), h('label', {}, 'Minutos por dia', m), h('label', {}, 'Livros por ano', b)),
+    body: h('div.sv-goals', {}, h('label', {}, 'Páginas por dia', p), h('label', {}, 'Minutos por dia', m), h('label', {}, 'Livros por ano', b), h('label', {}, 'Palavras escritas por dia', w)),
     actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', value: 'ok', primary: true }],
   });
   if (r !== 'ok') return null;
-  const g = await window.shelf.stats.goal({ pages: Math.max(1, +p.value || 20), minutes: Math.max(1, +m.value || 30), books: Math.max(1, +b.value || 12) });
+  const words = Math.max(0, Math.round(+w.value || 0));
+  setSetting({ writingGoal: words });
+  const g = await window.shelf.stats.goal({ pages: Math.max(1, +p.value || 20), minutes: Math.max(1, +m.value || 30), books: Math.max(1, +b.value || 12), words });
   toast('Metas salvas');
   return g;
 }

@@ -16,6 +16,8 @@ export class ReadingStats {
     this.data.days ||= {};
     this.data.finished ||= {};
     this.data.goal ||= { pages: 20, minutes: 30, books: 12 };
+    this.data.goal.words ??= 500;
+    this.data.writing ||= {};
     this.save = debounce(() => this.write(), 1500);
   }
   write() {
@@ -41,6 +43,28 @@ export class ReadingStats {
       it.pages += pages;
       if (title) it.title = title;
     }
+    this.save();
+  }
+  /**
+   * Writing: `words` is the document's current count. The first count of the day is the
+   * baseline, so only what was written today counts (deleting text lowers it, never below 0).
+   */
+  logWriting({ day, id, title, words, minutes = 0 }) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '') || !id || !Number.isFinite(words)) return null;
+    const d = (this.data.writing[day] ||= { words: 0, min: 0, focus: 0, sessions: 0, items: {} });
+    const it = (d.items[id] ||= { start: words, last: words });
+    it.last = words;
+    if (title) it.title = title;
+    d.min = round(d.min + minutes);
+    d.words = Object.values(d.items).reduce((a, x) => a + Math.max(0, x.last - x.start), 0);
+    this.save();
+    return d.words;
+  }
+  logFocus({ day, minutes }) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return;
+    const d = (this.data.writing[day] ||= { words: 0, min: 0, focus: 0, sessions: 0, items: {} });
+    d.focus = round((d.focus || 0) + minutes);
+    d.sessions = (d.sessions || 0) + 1;
     this.save();
   }
   finish(id, info) {

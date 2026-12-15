@@ -1,3 +1,4 @@
+import { WritingTracker, onWords, writingChips } from './writing.js';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TextStyleKit } from '@tiptap/extension-text-style';
@@ -197,7 +198,7 @@ export class DocEditor {
           return true;
         },
       },
-      onUpdate: () => this.changed(),
+      onUpdate: ({ transaction }) => this.changed(transaction),
       onSelectionUpdate: () => this.refreshToolbar(),
       onTransaction: () => this.refreshToolbarSoon(),
     });
@@ -1028,11 +1029,34 @@ export class DocEditor {
   }
 
   // ---------------- state ----------------
-  changed() {
+  changed(tr) {
     if (this.suppress) return;
+    this.trackWriting(tr);
     this.markDirty();
     this.refreshOutlineSoon();
     this.refreshNotesSoon();
+  }
+
+  // ---------------- writing goal ----------------
+  wordCount() {
+    if (this.destroyed || !this.editor || this.editor.isDestroyed) return NaN;
+    return this.story ? this.story.totals().words : this.editor.storage.characterCount?.words() ?? NaN;
+  }
+  trackWriting(tr) {
+    try {
+      if (!this.writing) {
+        const cc = this.editor.storage.characterCount;
+        const now = this.wordCount();
+        // the words that were there before this first edit are the day's baseline
+        const before = !this.story && tr?.before && cc ? cc.words({ node: tr.before }) : null;
+        const base = before != null ? now - (cc.words() - before) : now;
+        this.writing = new WritingTracker({ id: 'w:' + (this.path || 'novo-' + Math.random().toString(36).slice(2)), title: () => this.title, count: () => this.wordCount(), base });
+        this.offWords = onWords(() => this.renderStatusSoon());
+      }
+      this.writing.changed();
+    } catch (e) {
+      console.warn('writing', e);
+    }
   }
 
   // ---------------- footnotes ----------------
@@ -1129,6 +1153,7 @@ export class DocEditor {
       h('button.st-btn', { title: 'Sumário do documento', class: this.root.classList.contains('outline-on') ? 'on' : '', onclick: () => this.toggleOutline() }, icon('ListTree'), 'Sumário'),
       ...(this.story ? this.story.statusBits() : [h('span', {}, `${words.toLocaleString('pt-BR')} palavras`), h('span', {}, `${chars.toLocaleString('pt-BR')} caracteres`)]),
       h('span', {}, `~${mins} min de leitura`),
+      ...writingChips(),
       h('button.st-save', { class: this.dirty ? 'dirty' : 'ok', title: 'Salvar (Ctrl+S)', onclick: () => this.save() }, h('i'), saved, this.dirty ? h('span.st-save-btn', {}, icon('Save'), 'Salvar') : null),
     );
   }
@@ -1695,6 +1720,8 @@ export class DocEditor {
     setTimeout(() => (this.mode === 'visual' ? this.editor?.commands.focus() : null), 30);
   }
   destroy() {
+    this.writing?.destroy();
+    this.offWords?.();
     this.destroyed = true;
     this.story?.destroy();
     this.pageView?.destroy();

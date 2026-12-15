@@ -2182,3 +2182,10 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
 .cv-layer .icon-btn.sm { width: 24px; height: 24px; flex: none; }
 .cv-layer .icon-btn.sm svg { width: 14px; height: 14px; }
 .cv-layer:not(:hover):not(.on) .icon-btn.sm:nth-of-type(n+3) { display: none; }
+
+/* ---------- writing goal / focus timer ---------- */
+.st-btn.wr-goal { gap: 6px; font-variant-numeric: tabular-nums; }
+.wr-ring { width: 13px; height: 13px; border-radius: 50%; background: conic-gradient(var(--coral) var(--p), var(--line-2) 0); display: inline-block; flex: none; -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); }
+.st-btn.wr-goal.hit .wr-ring { background: var(--mint); }
+.st-btn.wr-focus.on { color: var(--coral); font-weight: 700; font-variant-numeric: tabular-nums; }
+.st-btn.wr-focus small { color: var(--mint); font-weight: 700; margin-left: 2px; }

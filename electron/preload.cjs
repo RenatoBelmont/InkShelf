@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('shelf', {
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
   audiobook: { chapters: invoke('audiobook:chapters'), folder: invoke('audiobook:folder') },
   voices: { list: invoke('voices:list'), download: invoke('voices:download'), cancel: invoke('voices:cancel'), load: invoke('voices:load'), remove: invoke('voices:remove'), onProgress: on('voices:progress') },
-  stats: { get: invoke('stats:get'), log: invoke('stats:log'), finish: invoke('stats:finish'), goal: invoke('stats:goal') },
+  stats: { get: invoke('stats:get'), log: invoke('stats:log'), write: invoke('stats:write'), focus: invoke('stats:focus'), finish: invoke('stats:finish'), goal: invoke('stats:goal') },
   versions: { snapshot: invoke('versions:snapshot'), list: invoke('versions:list'), restore: invoke('versions:restore'), openCopy: invoke('versions:openCopy'), remove: invoke('versions:remove') },
   fonts: {
     system: invoke('fonts:system'),
