@@ -11,6 +11,7 @@ import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
 import { Voices } from './voices.mjs';
+import { Review } from './review.mjs';
 import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
 import { Reminders } from './reminders.mjs';
@@ -543,6 +544,12 @@ async function docxPage(p) {
     }
     return out.concat(kindle().all());
   });
+  let reviewStore = null;
+  const review = () => (reviewStore ||= new Review(path.join(dataDir(), 'review.json')));
+  ipcMain.handle('review:state', () => review().state());
+  ipcMain.handle('review:grade', (_e, id, g) => review().grade(id, g));
+  ipcMain.handle('review:suspend', (_e, id, on) => review().suspend(id, on));
+  ipcMain.handle('review:newPerDay', (_e, n) => review().setNewPerDay(n));
   ipcMain.handle('kindle:find', () => kindle().find());
   ipcMain.handle('kindle:import', async (_e, file, color) => {
     let p = file;

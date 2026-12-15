@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('shelf', {
   dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
   ann: { get: invoke('ann:get'), set: invoke('ann:set'), all: invoke('ann:all') },
   search: { prepare: invoke('search:prepare'), storePdf: invoke('search:storePdf'), query: invoke('search:query'), onProgress: on('search:progress') },
+  review: { state: invoke('review:state'), grade: invoke('review:grade'), suspend: invoke('review:suspend'), newPerDay: invoke('review:newPerDay') },
   kindle: { find: invoke('kindle:find'), import: invoke('kindle:import'), update: invoke('kindle:update'), removeBook: invoke('kindle:removeBook') },
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
   audiobook: { chapters: invoke('audiobook:chapters'), folder: invoke('audiobook:folder') },

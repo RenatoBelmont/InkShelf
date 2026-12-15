@@ -1,5 +1,5 @@
 import { h, icon, toast, debounce, esc, fileUrl, confirm } from '../ui/ui.js';
-import { state } from '../lib/state.js';
+import { state, emit } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { HL_COLORS } from '../reader/reader-base.js';
 import { displayTitle } from './books.js';
@@ -32,6 +32,10 @@ export async function renderNotebook(el, hub) {
   const notes = books.reduce((a, b) => a + b.highlights.filter((x) => x.note).length, 0);
 
   const list = h('div.nb-list');
+  const reviewBtn = h('button.btn.raised.nb-review', { title: 'Revisar os destaques com repetição espaçada', onclick: () => emit('hub:open-page', 'review') }, icon('Brain'), 'Revisar');
+  import('./review-view.js').then((m) => m.dueCount(raw)).then((n) => {
+    if (n) reviewBtn.append(h('span.nb-due', {}, String(n)));
+  }).catch(() => {});
   const search = h('input.input.nb-search', { placeholder: 'Buscar nos destaques e notas…', value: nb.q });
   const colors = h('div.nb-colors');
   const bookSel = h('select.select', {}, h('option', { value: '' }, 'Todos os livros'), books.map((b) => h('option', { value: b.id, selected: nb.book === b.id }, `${b.title} (${b.highlights.length})`)));
@@ -119,6 +123,7 @@ export async function renderNotebook(el, hub) {
       'div.sv-head',
       {},
       h('div', {}, h('h2', {}, 'Caderno de destaques'), h('p', {}, total ? `${total} ${total === 1 ? 'destaque' : 'destaques'} e ${notes} ${notes === 1 ? 'nota' : 'notas'} em ${books.length} ${books.length === 1 ? 'livro' : 'livros'}.` : 'Grifos e notas de todos os seus livros.')),
+      reviewBtn,
       h('button.btn.ghost', { title: 'Importar os destaques do arquivo My Clippings.txt do Kindle', onclick: () => importKindle(() => renderNotebook(el, hub)) }, icon('TabletSmartphone'), 'Importar do Kindle'),
       h('button.btn.ghost', { disabled: !total, onclick: () => exportNotebook('md', filtered()) }, icon('FileCode2'), 'Markdown'),
       h('button.btn.coral', { disabled: !total, onclick: () => exportNotebook('docx', filtered()) }, icon('FileText'), 'Word'),

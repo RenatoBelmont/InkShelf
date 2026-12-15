@@ -87,7 +87,7 @@ function showHubFilter(f) {
   updateRail(f);
 }
 function updateRail(f) {
-  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === (f ?? state.hubFilter ?? 'all') : active?.kind === 'settings' && b.dataset.id === 'settings'));
+  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : active?.kind === 'settings' && b.dataset.id === 'settings'));
   if (f) state.hubFilter = f;
 }
 

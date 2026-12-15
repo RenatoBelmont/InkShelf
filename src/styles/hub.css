@@ -1300,3 +1300,44 @@
 .bb-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .bb-actions .btn.on { color: #3f8a4f; }
 .nb-kindle { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--card-2); color: var(--text-2); }
+
+/* ---------- highlight review ---------- */
+.nb-review .nb-due { margin-left: 4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--coral); color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.rv-wrap { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; padding-bottom: 40px; }
+.rv-top { display: flex; align-items: center; gap: 12px; }
+.rv-top h2 { margin: 0; flex: 1; font-size: 22px; }
+.rv-count { color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-streak { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--card-2); font-weight: 700; color: #f2763a; }
+.rv-streak svg { width: 16px; height: 16px; }
+.rv-progress { height: 6px; border-radius: 6px; background: var(--card-2); overflow: hidden; }
+.rv-progress i { display: block; height: 100%; width: 0; background: var(--coral); border-radius: 6px; transition: width .35s; }
+.rv-card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 30px 34px 18px; display: grid; gap: 18px; box-shadow: var(--shadow); animation: rvIn .3s var(--spring, ease); }
+@keyframes rvIn { from { opacity: 0; transform: translateY(8px); } }
+.rv-prompt { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-2); display: flex; gap: 8px; align-items: center; }
+.rv-new { background: #7cc9a033; color: #3e9b6a; padding: 2px 8px; border-radius: 999px; letter-spacing: .03em; }
+.rv-quote { margin: 0; font-family: var(--font-serif); font-size: 21px; line-height: 1.6; color: var(--text); user-select: text; }
+.rv-blank { display: inline-block; border-bottom: 2.5px solid var(--coral); margin: 0 2px; line-height: 1.1; }
+.rv-word { background: color-mix(in srgb, var(--coral) 22%, transparent); color: inherit; padding: 0 3px; border-radius: 4px; }
+.rv-note { margin: 0; display: flex; gap: 8px; color: var(--text-2); font-size: 14.5px; background: var(--card-2); padding: 10px 12px; border-radius: 12px; }
+.rv-note svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.rv-source { display: flex; align-items: center; gap: 12px; }
+.rv-source b { display: block; }
+.rv-source small { color: var(--muted); }
+.rv-cover { width: 38px; height: 54px; border-radius: 6px; overflow: hidden; background: var(--card-2); display: grid; place-items: center; flex: none; box-shadow: var(--shadow); }
+.rv-cover img { width: 100%; height: 100%; object-fit: cover; }
+.rv-card .hidden { display: none; }
+.rv-actions { display: flex; gap: 10px; justify-content: center; min-height: 58px; align-items: center; }
+.rv-reveal kbd, .rv-g kbd { font: 600 11px var(--font-ui); padding: 1px 6px; border-radius: 5px; background: #0002; margin-left: 6px; }
+.rv-g { flex: 1; max-width: 190px; display: grid; gap: 2px; justify-items: center; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--line-2); background: var(--raised); color: var(--text); font: inherit; cursor: pointer; position: relative; }
+.rv-g small { color: var(--muted); font-size: 12px; }
+.rv-g kbd { position: absolute; top: 6px; right: 8px; margin: 0; background: var(--card-2); color: var(--muted); }
+.rv-g.again:hover { border-color: var(--coral); }
+.rv-g.good:hover { border-color: #5b8bd9; }
+.rv-g.easy:hover { border-color: var(--mint); }
+.rv-more { display: flex; justify-content: center; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.rv-done { text-align: center; display: grid; gap: 10px; justify-items: center; padding: 50px 20px; background: var(--card); border-radius: 22px; border: 1px solid var(--line); }
+.rv-done h3 { margin: 0; font-size: 22px; }
+.rv-done p { margin: 0; color: var(--text-2); max-width: 460px; line-height: 1.5; }
+.rv-done-ico svg { width: 44px; height: 44px; color: var(--coral); }
+.rv-per-wrap { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 13.5px; margin: 6px 0; }
+.rv-per { width: auto; }

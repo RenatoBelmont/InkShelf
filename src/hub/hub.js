@@ -20,6 +20,7 @@ const FILE_ICON = { pdf: 'FileText', word: 'FileType', inks: 'Feather', md: 'Fil
 const PAGES = {
   stats: () => import('./stats-view.js').then((m) => m.renderStats),
   notebook: () => import('./notebook-view.js').then((m) => m.renderNotebook),
+  review: () => import('./review-view.js').then((m) => m.renderReview),
   find: () => import('./find-view.js').then((m) => m.renderFind),
   bills: () => import('./bills-view.js').then((m) => m.renderBills),
 };
