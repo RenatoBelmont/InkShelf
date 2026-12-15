@@ -39,7 +39,7 @@ function buildShell() {
   const titlebar = h(
     'div.titlebar',
     {},
-    h('div.brand', {}, h('img', { src: './logo.svg', alt: '' }), h('span', {}, 'Ink', h('b', {}, 'Shelf'))),
+    h('div.brand', {}, h('img', { src: './logo.png', alt: '' }), h('span', {}, 'Ink', h('b', {}, 'Shelf'))),
     els.tabs,
     h('button.tab-new', { title: 'Novo documento (Ctrl+N)', onclick: () => actions.newDocument() }, icon('Plus')),
   );
@@ -47,7 +47,7 @@ function buildShell() {
   els.rail = h(
     'nav.rail',
     {},
-    h('button.avatar', { title: 'Minha biblioteca', onclick: () => showHubFilter('all') }, h('img', { src: './logo.svg', alt: '' })),
+    h('button.avatar', { title: 'Minha biblioteca', onclick: () => showHubFilter('all') }, h('img', { src: './logo.png', alt: '' })),
     railBtn('new', 'Novo documento', icon('FilePlus'), () => actions.newDocument()),
     railBtn('fav', 'Favoritos', icon('Star'), () => showHubFilter('fav')),
     railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),

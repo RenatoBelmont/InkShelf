@@ -307,7 +307,7 @@ export class PdfReader extends ReaderBase {
       s.classList.add('blank');
       s.style.width = Math.floor(w * scale) + 'px';
       s.style.height = Math.floor(hgt * scale) + 'px';
-      if (side === 'left') s.append(h('div.blank-mark', {}, h('img', { src: './logo.svg' }), h('span', {}, this.title)));
+      if (side === 'left') s.append(h('div.blank-mark', {}, h('img', { src: './logo.png' }), h('span', {}, this.title)));
     }
     return s;
   }

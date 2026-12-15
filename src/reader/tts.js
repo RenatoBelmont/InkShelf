@@ -13,6 +13,10 @@ import { state, setSetting } from '../lib/state.js';
  */
 
 const synth = window.speechSynthesis;
+/** Characters per utterance: long enough to flow, short enough to resume quickly. */
+const CHUNK = 600;
+/** Voices that sound less robotic (Windows natural/online voices) come first. */
+const quality = (v) => (/natural|neural|online/i.test(v.name) ? 0 : 1);
 
 /** Sentences of a text, with their character offsets. */
 export function sentencesOf(text, lang = 'pt') {
@@ -42,7 +46,7 @@ export function voices() {
   return [...all].sort((a, b) => {
     const pa = a.lang.startsWith('pt-BR') ? 0 : a.lang.startsWith(ui) ? 1 : 2;
     const pb = b.lang.startsWith('pt-BR') ? 0 : b.lang.startsWith(ui) ? 1 : 2;
-    return pa - pb || a.name.localeCompare(b.name);
+    return pa - pb || quality(a) - quality(b) || a.name.localeCompare(b.name);
   });
 }
 
@@ -121,22 +125,44 @@ export class ReadAloud {
       toast('Leitura concluída');
       return;
     }
-    const s = this.block.sentences[this.i];
-    await this.block.show(this.i);
+    // Several sentences go into one utterance: the voice keeps its rhythm
+    // instead of stopping after every period, and the word-boundary events
+    // move the highlight from sentence to sentence.
+    const list = this.block.sentences;
+    const first = this.i;
+    const starts = [];
+    let text = '';
+    let j = first;
+    while (j < list.length && (j === first || text.length + list[j].text.length < CHUNK)) {
+      if (text) text += ' ';
+      starts.push(text.length);
+      text += list[j].text;
+      j++;
+    }
+    await this.block.show(first);
     if (gen !== this.gen || !this.playing) return;
-    const u = new SpeechSynthesisUtterance(s.text);
+    const u = new SpeechSynthesisUtterance(text);
     const v = this.voice();
     if (v) ((u.voice = v), (u.lang = v.lang));
     u.rate = this.rate;
+    u.onboundary = (e) => {
+      if (gen !== this.gen) return;
+      let k = 0;
+      while (k + 1 < starts.length && starts[k + 1] <= e.charIndex) k++;
+      if (first + k !== this.i) {
+        this.i = first + k;
+        this.block.show(this.i);
+      }
+    };
     u.onend = () => {
       if (gen !== this.gen || !this.playing) return;
-      this.i++;
+      this.i = j;
       this.speak();
     };
     u.onerror = (e) => {
       if (gen !== this.gen || e.error === 'interrupted' || e.error === 'canceled') return;
       console.warn('tts error', e.error);
-      this.i++;
+      this.i = j;
       this.speak();
     };
     synth.speak(u);

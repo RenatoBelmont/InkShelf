@@ -75,7 +75,7 @@ export class SettingsView {
     const body = h(
       'div.set-wrap',
       {},
-      h('header.set-title', {}, h('img', { src: './logo.svg' }), h('div', {}, h('h1', {}, 'Configurações'), h('p', {}, 'Deixe a InkShelf do seu jeito.'))),
+      h('header.set-title', {}, h('img', { src: './logo.png' }), h('div', {}, h('h1', {}, 'Configurações'), h('p', {}, 'Deixe a InkShelf do seu jeito.'))),
       this.section(
         'Aparência',
         'Tema claro, escuro ou igual ao Windows.',
