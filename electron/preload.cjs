@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('shelf', {
     removeFolder: invoke('library:removeFolder'),
     import: invoke('library:import'),
     upsert: invoke('library:upsert'),
+    classifyPdf: invoke('library:classifyPdf'),
     update: invoke('library:update'),
     remove: invoke('library:remove'),
     saveCover: invoke('library:saveCover'),

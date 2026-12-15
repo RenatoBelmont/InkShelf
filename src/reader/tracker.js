@@ -3,6 +3,9 @@
  * reader is the visible tab, the window has focus and the reader was used in
  * the last few minutes (or is reading aloud). A page counts once per day.
  */
+import { state } from '../lib/state.js';
+import { kindOf } from '../lib/kinds.js';
+
 const TICK = 15; // seconds
 const IDLE = 3 * 60 * 1000;
 
@@ -20,6 +23,13 @@ export class ReadingTracker {
     this.flushTimer = setInterval(() => this.flush(), 60 * 1000);
     this.onUnload = () => this.flush();
     window.addEventListener('beforeunload', this.onUnload);
+  }
+
+  /** Only books count: a boleto or a contract read on screen is not reading. */
+  isBook() {
+    const id = this.r.item?.id;
+    const it = (id && state.items.find((i) => i.id === id)) || this.r.item;
+    return !!it && kindOf(it) === 'book';
   }
 
   visible() {
@@ -56,7 +66,7 @@ export class ReadingTracker {
     const before = this.lastFrac;
     this.lastFrac = fraction;
     // only the moment it crosses the end (a book opened already finished keeps its old date)
-    if (!it || this.finishedSent || before == null || before >= 0.995 || fraction < 0.995) return;
+    if (!it || this.finishedSent || !this.isBook() || before == null || before >= 0.995 || fraction < 0.995) return;
     this.finishedSent = true;
     window.shelf.stats.finish(it.id, { date: dayKey(), title: this.r.title, type: it.type });
   }
@@ -65,6 +75,7 @@ export class ReadingTracker {
     const { minutes, pages } = this.pending;
     if (minutes < 0.01 && !pages) return;
     this.pending = { minutes: 0, pages: 0 };
+    if (!this.isBook()) return;
     window.shelf.stats.log({ day: dayKey(), id: this.r.item?.id || null, title: this.r.title, minutes, pages });
   }
 

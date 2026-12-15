@@ -3,12 +3,25 @@ import { state, on, emit, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
+import { kindOf, isTransient, KINDS, BILL_LABEL, billStatus, fmtDay, fmtMoney } from '../lib/kinds.js';
+
+const isDocs = (f) => f === 'docs' || f.startsWith('docs:');
+const DOC_CHIPS = [
+  { id: 'docs', label: 'Todos', icon: 'Files' },
+  { id: 'docs:pdf', type: 'pdf', label: 'PDF', icon: 'FileText' },
+  { id: 'docs:word', type: 'word', label: 'Word', icon: 'FileType' },
+  { id: 'docs:inks', type: 'inks', label: 'InkShelf', icon: 'Feather' },
+  { id: 'docs:md', type: 'md', label: 'Markdown', icon: 'FileCode' },
+  { id: 'docs:txt', type: 'txt', label: 'Textos', icon: 'FileText' },
+];
+const FILE_ICON = { pdf: 'FileText', word: 'FileType', inks: 'Feather', md: 'FileCode', txt: 'FileText', epub: 'BookOpen' };
 
 // full-page views inside the shelf (rail buttons), loaded on demand
 const PAGES = {
   stats: () => import('./stats-view.js').then((m) => m.renderStats),
   notebook: () => import('./notebook-view.js').then((m) => m.renderNotebook),
   find: () => import('./find-view.js').then((m) => m.renderFind),
+  bills: () => import('./bills-view.js').then((m) => m.renderBills),
 };
 
 const CHIPS = [
@@ -33,6 +46,7 @@ export class Hub {
     this.carouselIndex = 0;
     this.build();
     on('library', () => this.render());
+    on('settings', (_s, patch) => 'keepOpened' in (patch || {}) && this.render());
     on('hub:filter', (f) => {
       this.filter = f;
       this.pageShown = null; // opening a page again refreshes it
@@ -85,19 +99,27 @@ export class Hub {
     this.search.focus();
   }
 
+  /** Everything kept on the shelf (not removed, not opened in passing). */
   visibleItems() {
-    return state.items.filter((i) => !i.hidden);
+    return state.items.filter((i) => !i.hidden && !isTransient(i, state.settings));
+  }
+
+  books(all = this.visibleItems()) {
+    return all.filter((i) => kindOf(i) === 'book');
   }
 
   filtered() {
-    let items = this.visibleItems();
     const f = this.filter;
-    if (f === 'fav') items = items.filter((i) => i.favorite);
-    else if (f === 'reading') items = items.filter((i) => i.progress > 0.005 && i.progress < 0.995);
-    else if (f === 'recent') items = items.filter((i) => i.lastOpened).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 40);
+    let items = this.visibleItems();
+    if (f === 'recent') items = state.items.filter((i) => !i.hidden && i.lastOpened).sort((a, b) => b.lastOpened - a.lastOpened).slice(0, 40);
+    else if (f === 'fav') items = items.filter((i) => i.favorite);
     else if (f.startsWith('tag:')) items = items.filter((i) => (i.tags || []).includes(f.slice(4)));
-    else if (f === 'docs') items = items.filter((i) => ['md', 'txt', 'inks', 'word'].includes(i.type));
-    else if (f !== 'all') items = items.filter((i) => i.type === f);
+    else if (isDocs(f)) items = items.filter((i) => kindOf(i) === 'doc' && (f === 'docs' || i.type === f.slice(5)));
+    else if (this.query) {
+      /* the search box looks everywhere */
+    } else if (f === 'reading') items = this.books(items).filter((i) => i.progress > 0.005 && i.progress < 0.995);
+    else if (f === 'all') items = this.books(items);
+    else items = this.books(items).filter((i) => i.type === f);
     if (this.query) {
       const q = this.query;
       items = items.filter((i) => `${i.title || ''} ${i.name} ${i.author || ''} ${i.excerpt || ''} ${(i.tags || []).join(' ')}`.toLowerCase().includes(q));
@@ -135,8 +157,10 @@ export class Hub {
       return;
     }
     this.pageShown = null;
+    this.pageWantsLibrary = false;
     const all = this.visibleItems();
-    enqueueCovers(all);
+    // read every file, including those only in Recentes, so each finds its place
+    enqueueCovers(state.items.filter((i) => !i.hidden));
     this.renderChips(all);
     this.renderContinue(all);
     this.renderBanner(all);
@@ -145,10 +169,35 @@ export class Hub {
   }
 
   renderChips(all) {
+    if (isDocs(this.filter)) {
+      const docs = all.filter((i) => kindOf(i) === 'doc');
+      const count = (c) => (c.type ? docs.filter((i) => i.type === c.type).length : docs.length);
+      this.chipsEl.replaceChildren(
+        ...DOC_CHIPS.filter((c) => !c.type || count(c)).map((c) =>
+          h(
+            'button.chip.doc-chip',
+            { class: this.filter === c.id ? 'on' : '', onclick: () => ((this.filter = c.id), this.render()) },
+            h('span.chip-ico.file', { style: { '--c': TYPE_COLOR[c.type] || 'var(--sky)' } }, icon(c.icon)),
+            h('span.chip-label', {}, c.label),
+            h('span.chip-count', {}, count(c)),
+          ),
+        ),
+      );
+      return;
+    }
+    const books = this.books(all);
     const count = (id) =>
-      id === 'all' ? all.length : id === 'fav' ? all.filter((i) => i.favorite).length : id === 'reading' ? all.filter((i) => i.progress > 0.005 && i.progress < 0.995).length : id === 'recent' ? all.filter((i) => i.lastOpened).length : all.filter((i) => i.type === id).length;
+      id === 'all'
+        ? books.length
+        : id === 'fav'
+          ? all.filter((i) => i.favorite).length
+          : id === 'reading'
+            ? books.filter((i) => i.progress > 0.005 && i.progress < 0.995).length
+            : id === 'recent'
+              ? state.items.filter((i) => !i.hidden && i.lastOpened).length
+              : books.filter((i) => i.type === id).length;
     this.chipsEl.replaceChildren(
-      ...CHIPS.map((c) =>
+      ...CHIPS.filter((c) => ['all', 'reading', 'fav', 'recent'].includes(c.id) || count(c.id) || this.filter === c.id).map((c) =>
         h(
           'button.chip',
           { class: this.filter === c.id ? 'on' : '', onclick: () => ((this.filter = c.id), this.render()) },
@@ -161,7 +210,7 @@ export class Hub {
   }
 
   renderContinue(all) {
-    const reading = all
+    const reading = this.books(all)
       .filter((i) => i.lastOpened)
       .sort((a, b) => b.lastOpened - a.lastOpened)
       .slice(0, 12);
@@ -192,9 +241,14 @@ export class Hub {
       return;
     }
     this.bannerEl.style.display = '';
-    const books = all.filter((i) => i.type === 'pdf' || i.type === 'epub').length;
-    const docs = all.length - books;
-    const hl = all.filter((i) => i.progress >= 0.995).length;
+    const bookList = this.books(all);
+    const books = bookList.length;
+    const docs = all.filter((i) => kindOf(i) === 'doc').length;
+    const bills = all.filter((i) => kindOf(i) === 'bill');
+    const overdue = bills.filter((i) => billStatus(i).state === 'overdue').length;
+    const soon = bills.filter((i) => billStatus(i).state === 'soon').length;
+    const dueNote = [overdue && `${overdue} ${overdue === 1 ? 'vencida' : 'vencidas'}`, soon && `${soon} ${soon === 1 ? 'vencendo' : 'vencendo'}`].filter(Boolean).join(', ');
+    const hl = bookList.filter((i) => i.progress >= 0.995).length;
     const stack = [
       ['#e8505b', 92, 0],
       ['#3d5a80', 80, 10],
@@ -218,13 +272,21 @@ export class Hub {
       h(
         'div.banner-text',
         {},
-        h('h2', {}, all.length ? `Sua estante tem ${all.length} ${all.length === 1 ? 'item' : 'itens'}` : 'Sua estante está esperando'),
+        h('h2', {}, books ? `Sua estante tem ${books} ${books === 1 ? 'livro' : 'livros'}` : all.length ? 'Sua estante de livros' : 'Sua estante está esperando'),
         h(
-          'p',
+          'p.banner-sub',
           {},
           all.length
-            ? `${books} ${books === 1 ? 'livro' : 'livros'} (PDF/EPUB) e ${docs} ${docs === 1 ? 'documento' : 'documentos'}${hl ? `, ${hl} lido${hl > 1 ? 's' : ''} até o fim` : ''}. Arraste arquivos para cá ou acompanhe uma pasta.`
-            : 'Adicione uma pasta com seus PDFs, EPUBs e notas, ou arraste arquivos para esta janela.',
+            ? [
+                hl ? `${hl} lido${hl > 1 ? 's' : ''} até o fim. ` : '',
+                'Documentos e contas ficam separados: ',
+                h('a', { onclick: () => emit('hub:open-page', 'docs') }, `${docs} ${docs === 1 ? 'documento' : 'documentos'}`),
+                ' e ',
+                h('a', { onclick: () => emit('hub:open-page', 'bills') }, `${bills.length} ${bills.length === 1 ? 'conta' : 'contas'}`),
+                dueNote ? h('b.due-note', {}, ` (${dueNote})`) : '',
+                '.',
+              ]
+            : 'Adicione uma pasta com seus livros e documentos, ou arraste arquivos para esta janela. O InkShelf separa sozinho livros, documentos e contas.',
         ),
         h('button.btn.coral.eye', { onclick: () => actions.openDialog() }, h('span.eye-ico', {}, icon('Eye')), 'Abrir arquivo'),
       ),
@@ -242,8 +304,9 @@ export class Hub {
   renderShelf() {
     const items = this.filtered();
     const view = state.settings.view || 'shelf';
-    const chipLabel = this.filter === 'docs' ? 'Meus documentos' : this.filter.startsWith('tag:') ? `Etiqueta “${this.filter.slice(4)}”` : CHIPS.find((c) => c.id === this.filter)?.label;
-    const title = this.query ? `Resultados para “${this.search.value.trim()}”` : this.filter === 'all' ? 'Toda a estante' : chipLabel;
+    const docs = isDocs(this.filter);
+    const chipLabel = docs ? 'Documentos' : this.filter.startsWith('tag:') ? `Etiqueta “${this.filter.slice(4)}”` : CHIPS.find((c) => c.id === this.filter)?.label;
+    const title = this.query ? `Resultados para “${this.search.value.trim()}”` : this.filter === 'all' ? 'Livros' : chipLabel;
     const sort = h(
       'select.select',
       {
@@ -270,17 +333,19 @@ export class Hub {
     const inside = this.query
       ? h('button.btn.sm.raised.find-inside', { onclick: () => ((this.find = { q: this.search.value.trim(), all: false }), this.search.value = '', (this.query = ''), emit('hub:open-page', 'find')) }, icon('TextSearch'), `Buscar “${this.search.value.trim()}” dentro dos arquivos`)
       : null;
-    const head = h('div.section-head', {}, h('h2', {}, title, h('span.count', {}, items.length)), inside, sort, viewSeg);
+    const head = h('div.section-head', {}, h('h2', {}, title, h('span.count', {}, items.length)), inside, sort, docs ? null : viewSeg);
     let body;
     if (!items.length) {
       body = h(
         'div.empty-shelf',
         {},
         h('div.empty-books', { html: [0, 1, 2].map((i) => miniBook(['#e8505b', '#8a7cc4', '#5fa36a'][i], '')).join('') }),
-        h('h3', {}, state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
+        h('h3', {}, docs ? 'Nenhum documento por aqui' : state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
         h('p', {}, state.items.length ? 'Tente outro filtro ou outra busca.' : 'Adicione uma pasta ou arraste arquivos para esta janela.'),
         !state.items.length ? h('div.row', {}, h('button.btn.coral', { onclick: () => this.addFolder() }, icon('FolderPlus'), 'Acompanhar pasta'), h('button.btn.raised', { onclick: () => this.importFiles() }, icon('Upload'), 'Importar arquivos')) : null,
       );
+    } else if (docs) {
+      body = h('div.list.doc-list', {}, items.map((it) => this.docRow(it)));
     } else if (view === 'list') {
       body = h(
         'div.list',
@@ -296,7 +361,7 @@ export class Hub {
             },
             bookEl(it, { size: 'xs' }),
             h('div.lr-title', {}, h('b', {}, displayTitle(it)), h('small', {}, it.author || it.name + it.ext)),
-            h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]),
+            kindOf(it) === 'book' ? h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]) : h('span.type-chip.kind', {}, kindOf(it) === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : 'Documento'),
             h('span.lr-prog', {}, it.progress > 0.005 ? h('i', { style: { width: Math.round(it.progress * 100) + '%' } }) : null),
             h('span.lr-meta', {}, fmtSize(it.size)),
             h('span.lr-meta', {}, fmtDate(it.mtime)),
@@ -308,6 +373,28 @@ export class Hub {
       body = h('div.grid', {}, items.map((it) => this.bookCard(it)));
     }
     this.shelfEl.replaceChildren(head, body);
+  }
+
+  /** A document is a file, not a book: icon, name, folder, date. */
+  docRow(it) {
+    const folder = pathUtil.dirname ? pathUtil.dirname(it.path) : it.path.replace(/[\\/][^\\/]*$/, '');
+    return h(
+      'div.list-row.doc-row',
+      {
+        class: this.selected === it.id ? 'sel' : '',
+        dataset: { id: it.id },
+        onclick: () => this.select(it.id),
+        ondblclick: () => actions.openItem(it),
+        oncontextmenu: (e) => (e.preventDefault(), this.contextMenu(it, e)),
+      },
+      h('span.file-ico', { style: { '--c': TYPE_COLOR[it.type] } }, icon(FILE_ICON[it.type] || 'File'), h('i', {}, it.ext.slice(1, 5))),
+      h('div.lr-title', {}, h('b', {}, displayTitle(it)), h('small', { title: it.path }, (it.title ? it.name + it.ext + ' · ' : '') + folder.split(/[\\/]/).slice(-2).join('/'))),
+      h('span.lr-tags', {}, (it.tags || []).slice(0, 3).map((t) => h('span.tag-chip', {}, '#' + t))),
+      h('span.lr-meta', {}, it.pages ? `${it.pages} pág.` : ''),
+      h('span.lr-meta', {}, fmtSize(it.size)),
+      h('span.lr-meta', {}, fmtDate(it.mtime)),
+      h('button.icon-btn.sm.fav', { class: it.favorite ? 'on' : '', onclick: (e) => (e.stopPropagation(), this.toggleFav(it)), title: 'Favorito' }, icon('Heart')),
+    );
   }
 
   bookCard(it) {
@@ -323,8 +410,9 @@ export class Hub {
 
   select(id) {
     this.selected = id;
-    this.root.querySelectorAll('.book-card.sel, .list-row.sel').forEach((e) => e.classList.remove('sel'));
+    this.root.querySelectorAll('.book-card.sel, .list-row.sel, .bill-row.sel').forEach((e) => e.classList.remove('sel'));
     this.root.querySelectorAll(`.book[data-id="${id}"]`).forEach((b) => b.closest('.book-card, .list-row')?.classList.add('sel'));
+    this.root.querySelectorAll(`.doc-row[data-id="${id}"], .bill-row[data-id="${id}"]`).forEach((r) => r.classList.add('sel'));
     this.renderSide();
   }
 
@@ -348,6 +436,10 @@ export class Hub {
     showMenu({ x: e.clientX, y: e.clientY }, [
       { label: 'Abrir', icon: 'BookOpen', onClick: () => actions.openItem(it) },
       { label: it.favorite ? 'Remover dos favoritos' : 'Favoritar', icon: 'Heart', onClick: () => this.toggleFav(it) },
+      kindOf(it) === 'bill' && it.bill?.line ? { label: 'Copiar linha digitável', icon: 'Barcode', onClick: () => copyLine(it) } : null,
+      kindOf(it) === 'bill' && it.bill?.type !== 'comprovante' ? { label: it.paid ? 'Marcar como não paga' : 'Marcar como paga', icon: it.paid ? 'CircleDashed' : 'CircleCheck', onClick: () => window.shelf.library.update(it.id, { paid: !it.paid }) } : null,
+      isTransient(it, state.settings) ? { label: `Guardar em ${KINDS[kindOf(it)].area}`, icon: 'Pin', onClick: () => window.shelf.library.update(it.id, { source: 'manual' }).then(() => toast(`Guardado em ${KINDS[kindOf(it)].area}`)) } : null,
+      { label: 'Mover para…', icon: 'FolderInput', submenu: this.moveMenu(it) },
       { sep: true },
       { label: 'Editar título e autor', icon: 'Type', onClick: () => this.editMeta(it) },
       { label: 'Trocar capa…', icon: 'Image', onClick: () => window.shelf.library.customCover(it.id) },
@@ -360,6 +452,16 @@ export class Hub {
       { sep: true },
       { label: 'Remover da estante', icon: 'Trash2', danger: true, onClick: () => this.removeItem(it) },
     ]);
+  }
+
+  moveMenu(it) {
+    const cur = kindOf(it);
+    const set = (k) => window.shelf.library.update(it.id, { kindManual: k, ...(it.source === 'opened' ? { source: 'manual' } : {}) }).then(() => toast(k ? `Movido para ${KINDS[k].area}` : 'Voltou para onde o InkShelf achou melhor'));
+    return [
+      ...Object.entries(KINDS).map(([k, v]) => ({ label: `${v.area} (${v.label.toLowerCase()})`, icon: cur === k ? 'Check' : v.icon, onClick: () => set(k) })),
+      it.kindManual ? { sep: true } : null,
+      it.kindManual ? { label: 'Deixar o InkShelf decidir', icon: 'Sparkles', onClick: () => set(null) } : null,
+    ];
   }
 
   async editMeta(it) {
@@ -424,6 +526,8 @@ export class Hub {
       return;
     }
     const prog = Math.round((it.progress || 0) * 100);
+    const kind = kindOf(it);
+    const isBook = kind === 'book' && (it.type === 'pdf' || it.type === 'epub');
     const notes = h('div.bubbles');
     const big = bookEl(it, { size: 'lg', onClick: () => actions.openItem(it) });
     const tags = it.tags || [];
@@ -438,9 +542,10 @@ export class Hub {
           big,
           h('h3', {}, displayTitle(it)),
           h('div.d-author', {}, it.author || it.name + it.ext),
-          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
+          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), h('button.type-chip.plain.kind-chip', { title: 'Mudar de lugar', onclick: (e) => showMenu(e.currentTarget, this.moveMenu(it)) }, icon(KINDS[kind].icon), kind === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : KINDS[kind].label), it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
           tags.length ? h('div.d-tags', {}, tags.map((t) => h('button.tag-chip', { title: 'Ver itens com esta etiqueta', onclick: () => this.filterTag(t) }, '#' + t))) : null,
-          it.type === 'pdf' || it.type === 'epub'
+          kind === 'bill' ? billBox(it) : null,
+          isBook
             ? h('div.d-prog', {}, h('div.bar', {}, h('i', { style: { width: prog + '%' } })), h('span', {}, prog ? `${prog}% lido` : 'Ainda não aberto'))
             : null,
           it.excerpt ? h('p.d-excerpt', {}, it.excerpt.slice(0, 180) + (it.excerpt.length > 180 ? '…' : '')) : null,
@@ -456,7 +561,7 @@ export class Hub {
         notes,
       ),
     );
-    if (it.type === 'pdf' || it.type === 'epub') {
+    if (isBook) {
       const ann = await window.shelf.ann.get(it.path);
       const hls = (ann.highlights || []).slice(-3).reverse();
       if (this.selected !== it.id) return;
@@ -493,7 +598,8 @@ export class Hub {
         row('Modificado', fmtDate(it.mtime)),
         row('Adicionado', it.addedAt ? fmtDate(it.addedAt) : '—'),
         row('Último acesso', it.lastOpened ? fmtDate(it.lastOpened) : 'nunca'),
-        row('Origem', it.source === 'folder' ? 'Pasta acompanhada' : 'Adicionado manualmente'),
+        row('Onde fica', `${KINDS[kindOf(it)].area}${it.kindManual ? ' (escolhido por você)' : ''}`),
+        row('Origem', it.source === 'folder' ? 'Pasta acompanhada' : it.source === 'opened' ? 'Aberto avulso' : 'Adicionado manualmente'),
         row('Local', h('span.im-path', {}, it.path), it.path),
       ),
     );
@@ -591,6 +697,30 @@ export class Hub {
     });
     if (v === 'open') actions.openItem(it);
   }
+}
+
+export function copyLine(it) {
+  const digits = (it.bill?.line || '').replace(/\D/g, '');
+  navigator.clipboard.writeText(digits).then(() => toast('Linha digitável copiada'));
+}
+
+/** Due date, amount and barcode line of a bill, for the details panel. */
+export function billBox(it) {
+  const b = it.bill || {};
+  const st = billStatus(it);
+  return h(
+    'div.bill-box',
+    { class: st.state },
+    h('div.bb-row', {}, h('span.bill-state', { class: st.state }, st.label), b.amount != null ? h('b.bb-amount', {}, fmtMoney(b.amount)) : null),
+    b.due ? h('small', {}, `Vencimento: ${fmtDay(b.due)}`) : b.issued ? h('small', {}, `Emitida em ${fmtDay(b.issued)}`) : b.paidOn ? h('small', {}, `Pago em ${fmtDay(b.paidOn)}`) : null,
+    b.line ? h('code.bb-line', { title: 'Clique para copiar', onclick: () => copyLine(it) }, b.line) : null,
+    h(
+      'div.bb-actions',
+      {},
+      b.line ? h('button.btn.sm.raised', { onclick: () => copyLine(it) }, icon('Barcode'), 'Copiar código') : null,
+      b.type !== 'comprovante' ? h('button.btn.sm.raised', { class: it.paid ? 'on' : '', onclick: () => window.shelf.library.update(it.id, { paid: !it.paid }) }, icon(it.paid ? 'CircleCheck' : 'Circle'), it.paid ? 'Paga' : 'Marcar como paga') : null,
+    ),
+  );
 }
 
 const ILLO = {

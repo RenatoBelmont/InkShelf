@@ -272,7 +272,8 @@ function registerIpc() {
     }
     return files.map((f) => library.upsert(f, 'manual', true)).filter(Boolean);
   });
-  ipcMain.handle('library:upsert', (_e, file) => library.upsert(file, 'manual', true));
+  ipcMain.handle('library:upsert', (_e, file, source = 'manual') => library.upsert(file, source === 'opened' ? 'opened' : 'manual', true));
+  ipcMain.handle('library:classifyPdf', (_e, id, info) => library.classifyPdf(id, info));
   ipcMain.handle('library:update', (_e, id, patch) => library.update(id, patch));
   ipcMain.handle('library:remove', (_e, id) => library.remove(id));
   ipcMain.handle('library:saveCover', (_e, id, dataUrl) => {

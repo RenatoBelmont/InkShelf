@@ -1,5 +1,6 @@
 import { openPdf } from '../lib/pdf.js';
 import ePub from 'epubjs';
+import { KIND_VERSION } from '../lib/kinds.js';
 
 const queue = [];
 const queued = new Set();
@@ -47,6 +48,35 @@ async function pdfJob(it) {
       cover, coverColor: avgColor(canvas), pages: pdf.numPages, metaDone: true,
       ...(title && !it.title ? { title } : {}), ...(author && !it.author ? { author } : {}),
     });
+    await classifyOpenPdf(it, pdf);
+  } finally {
+    (pdf.loadingTask?.destroy?.() ?? pdf.destroy?.());
+  }
+}
+
+/** Text of the first pages (and the last one, where bills keep totals) for the book/document/bill guess. */
+async function classifyOpenPdf(it, pdf) {
+  const n = pdf.numPages;
+  const want = [...new Set([1, 2, 3, n].filter((p) => p >= 1 && p <= n))];
+  let text = '';
+  for (const p of want) {
+    try {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      let line = '';
+      for (const t of tc.items) line += t.str + (t.hasEOL ? '\n' : ' ');
+      text += line + '\n';
+    } catch { /* unreadable page */ }
+  }
+  let outline = 0;
+  try { outline = (await pdf.getOutline())?.length || 0; } catch { /* none */ }
+  await window.shelf.library.classifyPdf(it.id, { text: text.slice(0, 60000), pages: n, outline, size: it.size });
+}
+
+async function classifyJob(it) {
+  const pdf = await openPdf(it.path);
+  try {
+    await classifyOpenPdf(it, pdf);
   } finally {
     (pdf.loadingTask?.destroy?.() ?? pdf.destroy?.());
   }
@@ -87,11 +117,12 @@ async function run() {
   while (queue.length) {
     const it = queue.shift();
     try {
-      if (it.type === 'pdf') await pdfJob(it);
+      if (it.job === 'classify') await classifyJob(it);
+      else if (it.type === 'pdf') await pdfJob(it);
       else if (it.type === 'epub') await epubJob(it);
     } catch (e) {
       console.warn('cover job failed', it.path, e);
-      await window.shelf.library.update(it.id, { metaDone: true }).catch(() => {});
+      await window.shelf.library.update(it.id, it.job === 'classify' ? { kindAuto: 'doc', kindVer: KIND_VERSION } : { metaDone: true }).catch(() => {});
     }
     queued.delete(it.id);
     await new Promise((r) => setTimeout(r, 30));
@@ -104,6 +135,9 @@ export function enqueueCovers(items) {
     if ((it.type === 'pdf' || it.type === 'epub') && !it.metaDone && !queued.has(it.id)) {
       queued.add(it.id);
       queue.push(it);
+    } else if (it.type === 'pdf' && it.metaDone && it.kindVer !== KIND_VERSION && !queued.has(it.id)) {
+      queued.add(it.id);
+      queue.push({ ...it, job: 'classify' });
     }
   }
   run();

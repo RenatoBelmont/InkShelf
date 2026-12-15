@@ -98,6 +98,7 @@ export class SettingsView {
             : h('small', { style: { color: 'var(--muted)' } }, 'Nenhuma pasta acompanhada.'),
         ),
         h('div.row', { style: { justifyContent: 'flex-start', marginTop: '12px' } }, h('button.btn.coral.sm', { onclick: () => window.shelf.library.addFolder() }, icon('FolderPlus'), 'Adicionar pasta'), h('button.btn.raised.sm', { onclick: () => window.shelf.library.import() }, icon('Upload'), 'Importar arquivos')),
+        this.row('Guardar arquivos abertos avulsos', 'Documentos e contas abertos pelo “Abrir com” do Windows ficam só em Recentes. Ligue para guardá-los em Documentos e Contas.', this.toggle('keepOpened', false)),
         this.row(
           'Itens ocultos',
           `${state.items.filter((i) => i.hidden).length} itens removidos da estante (o arquivo continua no disco).`,

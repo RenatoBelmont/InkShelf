@@ -47,11 +47,12 @@ function buildShell() {
   els.rail = h(
     'nav.rail',
     {},
-    h('button.avatar', { title: 'Minha biblioteca', onclick: () => showHubFilter('all') }, h('img', { src: './logo.png', alt: '' })),
+    h('button.avatar', { title: 'Estante de livros', onclick: () => showHubFilter('all') }, h('img', { src: './logo.png', alt: '' })),
     railBtn('new', 'Novo documento', icon('FilePlus'), () => actions.newDocument()),
     railBtn('fav', 'Favoritos', icon('Star'), () => showHubFilter('fav')),
     railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),
-    railBtn('docs', 'Meus documentos', icon('PenLine'), () => showHubFilter('docs')),
+    railBtn('docs', 'Documentos', icon('FileText'), () => showHubFilter('docs')),
+    railBtn('bills', 'Contas: boletos, faturas e comprovantes', icon('Receipt'), () => showHubFilter('bills')),
     railBtn('stats', 'Painel de leitura', icon('ChartNoAxesColumnIncreasing'), () => showHubFilter('stats')),
     railBtn('notebook', 'Caderno de destaques', icon('Highlighter'), () => showHubFilter('notebook')),
     railBtn('find', 'Buscar dentro dos arquivos', icon('TextSearch'), () => showHubFilter('find')),
@@ -193,7 +194,8 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
     toast('Arquivo não encontrado', 'err');
     return;
   }
-  const item = await window.shelf.library.upsert(p);
+  // a file opened in passing: if it is a document or a bill it stays in Recentes only
+  const item = await window.shelf.library.upsert(p, 'opened');
   const kind = kindOf(p);
   const tab = addTab(kind, { path: p, title: item?.title && (kind === 'pdf' || kind === 'epub') ? item.title : pathUtil.stem(p) });
   const opts = { path: p, item, onTitle: (t, np) => ((tab.title = t), np && (tab.path = np), renderTabEl(tab), saveSession()), onDirty: (d) => ((tab.dirty = d), renderTabEl(tab)) };

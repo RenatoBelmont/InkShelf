@@ -1,4 +1,5 @@
 import { h, icon, debounce, esc, fileUrl } from '../ui/ui.js';
+import { kindOf } from '../lib/kinds.js';
 import { state } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { displayTitle, TYPE_LABEL } from './books.js';
@@ -58,6 +59,12 @@ function prepareIndex() {
 
 export async function renderFind(el, hub) {
   const fs = (hub.find ||= { q: '', all: false });
+  fs.kind ||= 'all';
+  const kindSel = h(
+    'select.select.find-kind',
+    { title: 'Procurar em', onchange: () => ((fs.kind = kindSel.value), run()) },
+    [['all', 'Tudo'], ['book', 'Livros'], ['doc', 'Documentos'], ['bill', 'Contas']].map(([v, l]) => h('option', { value: v, selected: fs.kind === v }, l)),
+  );
   const input = h('input.find-input', { placeholder: 'Digite uma frase ou palavras…', value: fs.q, spellcheck: false });
   const allWords = h('input', { type: 'checkbox', checked: fs.all });
   const info = h('div.find-status');
@@ -91,6 +98,10 @@ export async function renderFind(el, hub) {
     }
     const r = await window.shelf.search.query(fs.q, { allWords: fs.all });
     if (my !== seq) return;
+    if (fs.kind !== 'all') {
+      r.files = r.files.filter((f) => kindOf(state.items.find((i) => i.id === f.id)) === fs.kind);
+      r.total = r.files.reduce((t, f) => t + f.count, 0);
+    }
     if (!r.files.length) {
       results.replaceChildren(h('div.sv-empty', {}, icon('SearchX'), h('b', {}, 'Nada encontrado'), h('p', {}, indexing ? 'Ainda estou lendo alguns arquivos; os resultados aparecem assim que terminar.' : fs.all ? 'Nenhum trecho tem todas essas palavras.' : 'Tente menos palavras ou marque “Todas as palavras”.')));
       return;
@@ -107,7 +118,7 @@ export async function renderFind(el, hub) {
 
   el.replaceChildren(
     h('div.sv-head', {}, h('div', {}, h('h2', {}, 'Buscar dentro dos arquivos'), h('p', {}, 'Procura no texto de todos os livros e documentos da estante, sem diferenciar acentos nem maiúsculas.'))),
-    h('div.find-box', {}, icon('TextSearch'), input, h('label.find-opt', { title: 'Encontra trechos que tenham todas as palavras, em qualquer ordem' }, allWords, 'Todas as palavras')),
+    h('div.find-box', {}, icon('TextSearch'), input, h('label.find-opt', { title: 'Encontra trechos que tenham todas as palavras, em qualquer ordem' }, allWords, 'Todas as palavras'), kindSel),
     info,
     results,
   );
