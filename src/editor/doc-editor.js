@@ -783,6 +783,7 @@ export class DocEditor {
         submenu: [
           { label: 'PDF', icon: 'FileType2', onClick: () => this.exportAs('pdf') },
           { label: 'Word (.docx)', icon: 'FileText', onClick: () => this.exportAs('docx') },
+          { label: 'Livro digital (.epub)…', icon: 'BookUp', onClick: () => this.exportEpub() },
           { label: 'Página web (.html)', icon: 'Globe', onClick: () => this.exportAs('html') },
           { label: 'Markdown (.md)', icon: 'FileCode2', onClick: () => this.exportAs('md') },
           { label: 'Texto puro (.txt)', icon: 'FileText', onClick: () => this.exportAs('txt') },
@@ -1619,6 +1620,12 @@ export class DocEditor {
     } finally {
       this.printing = false;
     }
+  }
+
+  async exportEpub() {
+    if (this.mode === 'source') this.setMode('visual');
+    const { exportEpub } = await import('./epub-export.js');
+    await exportEpub(this);
   }
 
   async exportAs(kind) {

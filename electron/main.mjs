@@ -522,6 +522,7 @@ async function docxPage(p) {
       exportPages.delete(token);
     }
   });
+  ipcMain.handle('export:epub', async (_e, out, book) => (await import('./epub.mjs')).writeEpub(out, book));
   ipcMain.handle('export:docx', async (_e, html, outPath, title, page = null, extras = {}) => {
     const mod = await import('@turbodocx/html-to-docx');
     const HTMLtoDOCX = mod.default || mod;
