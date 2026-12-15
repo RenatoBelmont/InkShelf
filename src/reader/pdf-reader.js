@@ -1,3 +1,4 @@
+import { sentencesOf } from './tts.js';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { PageFlip } from 'page-flip';
 import { openPdf, pdfjsLib } from '../lib/pdf.js';
@@ -639,6 +640,7 @@ export class PdfReader extends ReaderBase {
     if (v?.rendered) this.onPageRendered(v);
   }
   onPageRendered(v) {
+    if (this.ttsMark?.page === v.num) this.ttsApply();
     if (!this.pendingMark || this.pendingMark.page !== v.num) return;
     const q = this.pendingMark.q;
     for (const span of v.textEl.querySelectorAll('span')) {
@@ -646,6 +648,73 @@ export class PdfReader extends ReaderBase {
     }
     setTimeout(() => v.textEl.querySelectorAll('.search-hit').forEach((s) => s.classList.remove('search-hit')), 4000);
     this.pendingMark = null;
+  }
+
+  // ---------- read aloud ----------
+  ttsFirst() {
+    return this.ttsPage(this.current || 1);
+  }
+  async ttsPage(n) {
+    for (; n <= this.n; n++) {
+      const tc = await (await this.pdf.getPage(n)).getTextContent();
+      let text = '';
+      const ranges = [];
+      let prevH = 0;
+      for (const it of tc.items) {
+        if (typeof it.str !== 'string') continue;
+        // a change of font size (title → text) ends a sentence even without a period
+        const hgt = Math.abs(it.transform?.[3] || it.height || 0);
+        if (it.str.trim() && prevH && hgt && Math.abs(hgt - prevH) / prevH > 0.2 && text.trim() && !/[.!?…:;]\s*$/.test(text)) text = text.trimEnd() + '. ';
+        if (it.str.trim() && hgt) prevH = hgt;
+        ranges.push({ start: text.length, end: text.length + it.str.length, str: it.str });
+        text += it.str + (it.hasEOL ? ' ' : '');
+      }
+      const sentences = sentencesOf(text);
+      if (!sentences.length) continue;
+      const page = n;
+      return {
+        sentences,
+        show: (i) => {
+          this.ttsMark = { page, s: sentences[i], ranges };
+          const [l, r] = this.mode === 'spread' ? this.spreadOf(this.current) : [this.current, this.current];
+          if (page !== l && page !== r && this.ttsShown !== page) this.goToPage(page);
+          this.ttsShown = page;
+          this.ttsApply();
+        },
+        clear: () => {
+          this.ttsMark = null;
+          this.ttsApply();
+        },
+        next: () => this.ttsPage(page + 1),
+      };
+    }
+    return null;
+  }
+  /** Marks the text-layer spans of the sentence being read. */
+  ttsApply() {
+    this.root.querySelectorAll('.tts-hl').forEach((s) => s.classList.remove('tts-hl'));
+    const m = this.ttsMark;
+    const v = m && this.views.get(m.page);
+    if (!v?.rendered) return;
+    const spans = [...v.textEl.querySelectorAll('span')].filter((s) => !s.firstElementChild);
+    let j = 0;
+    let first = null;
+    for (const r of m.ranges) {
+      if (!r.str.trim()) continue;
+      let k = j;
+      while (k < spans.length && spans[k].textContent !== r.str) k++;
+      if (k >= spans.length) continue;
+      j = k + 1;
+      if (r.end > m.s.start && r.start < m.s.end) {
+        spans[k].classList.add('tts-hl');
+        first ||= spans[k];
+      }
+    }
+    if (first && this.mode === 'scroll') {
+      const a = first.getBoundingClientRect();
+      const b = this.stage.getBoundingClientRect();
+      if (a.top < b.top + 40 || a.bottom > b.bottom - 120) this.stage.scrollBy({ top: a.top - b.top - b.height / 3, behavior: 'smooth' });
+    }
   }
 
   // ---------- printing ----------
@@ -694,6 +763,7 @@ export class PdfReader extends ReaderBase {
   }
 
   destroy() {
+    this.tts.stop();
     this.ro?.disconnect();
     this.teardownMode();
     this.saveAnn.flush?.();

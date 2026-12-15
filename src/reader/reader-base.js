@@ -1,3 +1,4 @@
+import { ReadAloud } from './tts.js';
 import { h, icon, showMenu, popover, closeMenu, prompt, toast, debounce, fileUrl, esc, modal } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { displayTitle, TYPE_LABEL } from '../hub/books.js';
@@ -29,6 +30,7 @@ export class ReaderBase {
     this.hlColor = HL_COLORS[0].c;
     this.saveAnn = debounce(() => window.shelf.ann.set(this.path, this.ann), 400);
     this.saveProgress = debounce((patch) => this.item && window.shelf.library.update(this.item.id, patch), 800);
+    this.tts = new ReadAloud(this);
   }
 
   get title() {
@@ -91,6 +93,7 @@ export class ReaderBase {
       tool('select', 'TextCursor', 'Selecionar texto (para copiar, grifar ou comentar)'),
       tool('highlight', 'Highlighter', 'Grifar ao selecionar'),
       (this.toolColor = h('button.r-tool.color', { title: 'Cor do grifo', onclick: (e) => this.pickColor(e.currentTarget) }, h('i', { style: { background: this.hlColor } }))),
+      (this.ttsBtn = h('button.r-tool', { title: 'Ler em voz alta (L)', onclick: () => this.tts.toggle() }, icon('AudioLines'))),
       this.extraTools?.() || null,
     );
     const body = h('div.r-body', {}, this.side, h('div.r-stage-wrap', {}, this.stage), this.toolsCol);
@@ -139,6 +142,10 @@ export class ReaderBase {
       if (e.target === this.stage || e.target.closest?.('input, textarea')) return;
       this.onKey(e);
     });
+  }
+
+  onTtsChange(on) {
+    this.ttsBtn?.classList.toggle('on', on);
   }
 
   async askPage() {
@@ -250,6 +257,10 @@ export class ReaderBase {
       this.setTool('hand');
     } else if (k.toLowerCase() === 't' && !e.ctrlKey) {
       this.setTool('select');
+    } else if (k.toLowerCase() === 'l' && !e.ctrlKey) {
+      if (!this.tts.active) this.tts.start();
+      else if (this.tts.playing) this.tts.pause();
+      else this.tts.play();
     }
   }
 

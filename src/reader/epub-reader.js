@@ -2,6 +2,7 @@ import ePub from 'epubjs';
 import { h, icon, debounce, toast, showMenu, esc } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { ReaderBase } from './reader-base.js';
+import { domSentences } from './tts.js';
 
 const THEMES = {
   paper: { color: '#1f1a17', bg: '#fcf3e1' },
@@ -407,6 +408,76 @@ export class EpubReader extends ReaderBase {
   }
 
   // ---------- printing ----------
+  // ---------- read aloud ----------
+  async ttsFirst() {
+    const start = this.lastLoc?.start || this.rendition.currentLocation()?.start;
+    if (!start) return null;
+    return this.ttsSection(start.index, start.cfi);
+  }
+  contentsOf(index) {
+    return this.rendition.getContents().find((c) => c.sectionIndex === index);
+  }
+  async ttsSection(index, fromCfi = null) {
+    for (; index < this.book.spine.length; index++, fromCfi = null) {
+      const section = this.book.spine.get(index);
+      if (!section || section.linear === false || section.properties?.includes?.('nav')) continue;
+      let contents = this.contentsOf(index);
+      if (!contents) {
+        await this.rendition.display(section.href);
+        contents = this.contentsOf(index);
+      }
+      if (!contents) continue;
+      let from = null;
+      if (fromCfi) {
+        try {
+          const r = contents.range(fromCfi);
+          from = { node: r.startContainer, offset: r.startOffset };
+        } catch { /* start of the chapter */ }
+      }
+      const sentences = domSentences(contents.document.body, from, this.book.packaging?.metadata?.language || 'pt');
+      if (!sentences.length) continue;
+      return this.ttsBlock(index, contents, sentences);
+    }
+    return null;
+  }
+  ttsBlock(index, contents, sentences) {
+    const win = contents.window;
+    const doc = contents.document;
+    if (!doc.getElementById('inkshelf-tts')) {
+      const st = doc.createElement('style');
+      st.id = 'inkshelf-tts';
+      st.textContent = '::highlight(inkshelf-tts){background-color:rgba(255,190,60,.55);color:inherit}';
+      doc.head.append(st);
+    }
+    const clear = () => win.CSS?.highlights?.delete('inkshelf-tts');
+    return {
+      sentences,
+      show: async (i) => {
+        const s = sentences[i];
+        // the chapter may have been re-rendered (page turn in scroll mode, resize): reacquire
+        if (!s.range.startContainer.isConnected) return;
+        if (win.Highlight && win.CSS?.highlights) win.CSS.highlights.set('inkshelf-tts', new win.Highlight(s.range));
+        // turn the page when the sentence starts past what is shown
+        try {
+          const cfi = contents.cfiFromRange(s.range);
+          const loc = this.lastLoc;
+          const cmp = new ePub.CFI();
+          const before = loc && loc.start.index === index && cmp.compare(cfi, loc.start.cfi) < 0;
+          const after = !loc || loc.end.index !== index || cmp.compare(cfi, loc.end.cfi) > 0;
+          if (before || after) {
+            const startCfi = contents.cfiFromRange(collapsed(s.range));
+            await this.rendition.display(startCfi);
+          }
+        } catch { /* keep reading */ }
+      },
+      clear,
+      next: async () => {
+        clear();
+        return this.ttsSection(index + 1);
+      },
+    };
+  }
+
   printScopes() {
     return [
       { id: 'all', label: 'Livro inteiro' },
@@ -553,6 +624,7 @@ export class EpubReader extends ReaderBase {
   }
 
   destroy() {
+    this.tts.stop();
     this.ro?.disconnect();
     this.saveAnn.flush?.();
     try {
@@ -560,4 +632,10 @@ export class EpubReader extends ReaderBase {
       this.book?.destroy();
     } catch { /* ignore */ }
   }
+}
+
+function collapsed(range) {
+  const r = range.cloneRange();
+  r.collapse(true);
+  return r;
 }
