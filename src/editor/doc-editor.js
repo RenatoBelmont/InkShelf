@@ -25,6 +25,7 @@ import { mdToHtml, htmlToMd, txtToHtml, richFeatures, splitFrontMatter } from '.
 import { fontPicker, cssFamily, EMBEDDED } from './fonts.js';
 import { StoryMode } from './story.js';
 import { shapeDialog, chartDialog, graphicAttrs, svgToPng } from './graphics.js';
+import { staticSvgSrc } from './chart-kit.js';
 import { PageView, PageBreak, ColumnBreak, defaultPage, pageSetupDialog, pageCss, docxOptions, htmlForPrint, metrics as pageMetrics } from './page.js';
 
 const lowlight = createLowlight(common);
@@ -1421,6 +1422,8 @@ export class DocEditor {
     const font = this.baseFont();
     const fonts = withFonts ? this.fontFaceCss(html) : '';
     const page = withFonts ? this.page() : null;
+    // printed charts are drawn in their final state (no motion)
+    if (withFonts) html = html.replace(/src="(data:image\/svg\+xml[^"]*)"/g, (m, src) => `src="${staticSvgSrc(src.replace(/&amp;/g, '&'))}"`);
     if (page) html = htmlForPrint(html, page);
     // with a page layout the printed text follows the editor's spacing, so pages break in the same places
     const paged = page

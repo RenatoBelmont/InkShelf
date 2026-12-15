@@ -1,4 +1,5 @@
 import { h, icon, modal, esc } from '../ui/ui.js';
+import { CHART_TYPES, CHART_STYLES, CHART_ICONS, SAMPLES, chartDefaults, chartSvg, staticSvgSrc, chartFontsReady, THEMES } from './chart-kit.js';
 
 /**
  * Shapes and charts are drawn as SVG and inserted as images that carry their
@@ -323,6 +324,12 @@ function shapeBody(g) {
   }
 }
 
+function textWidth(s, size, weight = 400) {
+  const ctx = (textWidth.c ||= document.createElement('canvas').getContext('2d'));
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  return ctx.measureText(String(s)).width;
+}
+
 /** Splits text into lines that fit `max` px (measured with the same font). */
 function wrapText(text, max, size, bold) {
   const ctx = (wrapText.c ||= document.createElement('canvas').getContext('2d'));
@@ -371,333 +378,8 @@ export function shapeSvg(g) {
 }
 
 // ---------------------------------------------------------------- charts
-export const CHART_TYPES = [
-  { id: 'column', label: 'Colunas', icon: 'ChartColumn' },
-  { id: 'stacked', label: 'Colunas empilhadas', icon: 'ChartColumnStacked' },
-  { id: 'bar', label: 'Barras', icon: 'ChartBar' },
-  { id: 'line', label: 'Linhas', icon: 'ChartLine' },
-  { id: 'area', label: 'Área', icon: 'ChartArea' },
-  { id: 'pie', label: 'Pizza', icon: 'ChartPie' },
-  { id: 'donut', label: 'Rosca', icon: 'CircleDashed' },
-];
-
-export const chartDefaults = () => ({
-  kind: 'chart',
-  type: 'column',
-  title: 'Vendas por trimestre',
-  labels: ['1º tri', '2º tri', '3º tri', '4º tri'],
-  series: [
-    { name: '2025', values: [42, 55, 48, 63] },
-    { name: '2026', values: [50, 61, 58, 72] },
-  ],
-  style: 'modern',
-  legend: true,
-  values: false,
-  w: 600,
-  h: 340,
-});
-
-/** Round axis maximum and step (1, 2, 2.5, 5 × 10^k). */
-function niceScale(min, max, ticks = 5) {
-  if (min === max) max = min + 1;
-  const span = max - min;
-  const raw = span / ticks;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
-  return { lo: Math.floor(min / step) * step, hi: Math.ceil(max / step) * step, step };
-}
-
-/** Visual styles; every one keeps the categorical colours in fixed order. */
-export const CHART_STYLES = [
-  { id: 'modern', label: 'Moderno' },
-  { id: 'dark', label: 'Escuro' },
-  { id: 'classic', label: 'Clássico' },
-];
-// series colours lifted for the dark card (same hues, same order)
-const SERIES_DARK = ['#4d9bff', '#ff8a4d', '#1fd1a5', '#ffc94a', '#ff96c3', '#45c75a', '#9a85ff', '#ff6b6e'];
-
-function chartTheme(style) {
-  if (style === 'dark')
-    return { id: 'dark', card: ['#33285e', '#1c1636'], border: 'rgba(255,255,255,0.08)', ink: '#f4f1ff', ink2: '#b0a8d6', grid: 'rgba(255,255,255,0.10)', dash: '3 5', base: 'rgba(255,255,255,0.22)', surface: '#271f4a', colors: SERIES_DARK, modern: true, glow: true, track: 'rgba(255,255,255,0.06)' };
-  if (style === 'modern')
-    return { id: 'modern', card: ['#ffffff', '#f6f7fb'], border: '#e7e8f0', ink: '#1f2335', ink2: '#7c8196', grid: '#e9eaf2', dash: '3 5', base: '#d3d6e2', surface: '#ffffff', colors: SERIES, modern: true, glow: false, track: null };
-  return { id: 'classic', card: null, border: null, ink: INK, ink2: INK_2, grid: GRID, dash: null, base: '#9a9a9a', surface: '#ffffff', colors: SERIES, modern: false, glow: false, track: null };
-}
-
-const txt = (x, y, s, { size = 12, color = INK_2, anchor = 'start', weight = 400, base = 'central' } = {}) =>
-  `<text x="${n(x)}" y="${n(y)}" font-family="${esc(FONT)}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}" dominant-baseline="${base}">${esc(s)}</text>`;
-
-/** Bar with a rounded data-end (radius r) and a square base. dir: up | down | right | left */
-function bar(x, y, w, hh, dir, color, rr = 4) {
-  const r = Math.min(rr, (dir === 'up' || dir === 'down' ? w : hh) / 2, dir === 'up' || dir === 'down' ? hh : w);
-  if (r <= 0.5) return `<rect x="${n(x)}" y="${n(y)}" width="${n(Math.max(0, w))}" height="${n(Math.max(0, hh))}" fill="${color}"/>`;
-  let d;
-  if (dir === 'up') d = `M${n(x)} ${n(y + hh)} V${n(y + r)} Q${n(x)} ${n(y)} ${n(x + r)} ${n(y)} H${n(x + w - r)} Q${n(x + w)} ${n(y)} ${n(x + w)} ${n(y + r)} V${n(y + hh)} Z`;
-  else if (dir === 'down') d = `M${n(x)} ${n(y)} V${n(y + hh - r)} Q${n(x)} ${n(y + hh)} ${n(x + r)} ${n(y + hh)} H${n(x + w - r)} Q${n(x + w)} ${n(y + hh)} ${n(x + w)} ${n(y + hh - r)} V${n(y)} Z`;
-  else if (dir === 'right') d = `M${n(x)} ${n(y)} H${n(x + w - r)} Q${n(x + w)} ${n(y)} ${n(x + w)} ${n(y + r)} V${n(y + hh - r)} Q${n(x + w)} ${n(y + hh)} ${n(x + w - r)} ${n(y + hh)} H${n(x)} Z`;
-  else d = `M${n(x + w)} ${n(y)} H${n(x + r)} Q${n(x)} ${n(y)} ${n(x)} ${n(y + r)} V${n(y + hh - r)} Q${n(x)} ${n(y + hh)} ${n(x + r)} ${n(y + hh)} H${n(x + w)} Z`;
-  return `<path d="${d}" fill="${color}"/>`;
-}
-
-function textWidth(s, size, weight = 400) {
-  const ctx = (textWidth.c ||= document.createElement('canvas').getContext('2d'));
-  ctx.font = `${weight} ${size}px ${FONT}`;
-  return ctx.measureText(String(s)).width;
-}
-
-/** Legend row(s): a colour mark beside each name; returns svg and its height. */
-function legendRow(names, x0, y0, maxW, shape, T) {
-  let x = x0;
-  let y = y0;
-  let out = '';
-  for (const [i, name] of names.entries()) {
-    const c = T.colors[i % 8];
-    const w = 18 + textWidth(name, 12) + 18;
-    if (x + w > x0 + maxW && x > x0) {
-      x = x0;
-      y += 20;
-    }
-    if (T.modern) out += `<circle cx="${n(x + 5)}" cy="${n(y)}" r="5" fill="${c}"/>`;
-    else out += shape === 'line' ? `<line x1="${n(x)}" y1="${n(y)}" x2="${n(x + 12)}" y2="${n(y)}" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>` : `<rect x="${n(x)}" y="${n(y - 5)}" width="10" height="10" rx="2" fill="${c}"/>`;
-    out += txt(x + 17, y, name, { color: T.modern ? T.ink2 : INK, weight: T.modern ? 600 : 400 });
-    x += w;
-  }
-  return { svg: out, height: y - y0 + 20 };
-}
-
-/** Monotone cubic curve through the points (never overshoots between values). */
-function smoothPath(pts) {
-  if (pts.length < 3) return pts.map(([x, y], i) => `${i ? 'L' : 'M'}${n(x)} ${n(y)}`).join(' ');
-  const k = pts.length;
-  const dx = [];
-  const sl = [];
-  for (let i = 0; i < k - 1; i++) {
-    dx[i] = pts[i + 1][0] - pts[i][0];
-    sl[i] = (pts[i + 1][1] - pts[i][1]) / (dx[i] || 1);
-  }
-  const m = [sl[0]];
-  for (let i = 1; i < k - 1; i++) m[i] = sl[i - 1] * sl[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / sl[i - 1] + (dx[i] + 2 * dx[i - 1]) / sl[i]);
-  m[k - 1] = sl[k - 2];
-  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
-  for (let i = 0; i < k - 1; i++) {
-    const [x0, y0] = pts[i];
-    const [x1, y1] = pts[i + 1];
-    const h3 = dx[i] / 3;
-    d += ` C${n(x0 + h3)} ${n(y0 + m[i] * h3)} ${n(x1 - h3)} ${n(y1 - m[i + 1] * h3)} ${n(x1)} ${n(y1)}`;
-  }
-  return d;
-}
-
-/** Shared <defs>: per-series gradients and the glow filter. */
-function chartDefs(T, count) {
-  if (!T.modern) return '';
-  let d = '<defs>';
-  d += `<linearGradient id="card" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="${T.card[0]}"/><stop offset="1" stop-color="${T.card[1]}"/></linearGradient>`;
-  for (let j = 0; j < Math.max(1, count); j++) {
-    const c = T.colors[j % 8];
-    d += `<linearGradient id="gv${j}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity="${T.glow ? 0.45 : 0.6}"/></linearGradient>`;
-    d += `<linearGradient id="gh${j}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c}" stop-opacity="${T.glow ? 0.45 : 0.6}"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
-    d += `<linearGradient id="ga${j}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="${T.glow ? 0.5 : 0.32}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`;
-  }
-  if (T.glow) d += '<filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
-  return d + '</defs>';
-}
-
-const chartFrame = (W, H, T, body, count) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${chartDefs(T, count)}${
-    T.card ? `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="18" fill="url(#card)" stroke="${T.border}"/>` : `<rect width="${W}" height="${H}" fill="#ffffff"/>`
-  }${body}</svg>`;
-
-export function chartSvg(g) {
-  const T = chartTheme(g.style);
-  const W = g.w || 600;
-  const H = g.h || 340;
-  const labels = (g.labels || []).map((l) => String(l ?? ''));
-  const series = (g.series || []).slice(0, 8).map((s) => ({ name: String(s.name ?? ''), values: labels.map((_, i) => Number(s.values?.[i]) || 0) }));
-  const pad = T.modern ? 22 : 14;
-  const fill = (j, dir = 'v') => (T.modern ? `url(#g${dir}${j})` : T.colors[j % 8]);
-  let out = '';
-  let top = T.modern ? 18 : 14;
-  if (g.title) {
-    out += T.modern ? txt(pad, top + 10, g.title, { size: 16, color: T.ink, weight: 700 }) : txt(W / 2, top + 9, g.title, { size: 15, color: INK, anchor: 'middle', weight: 700 });
-    top += T.modern ? 34 : 30;
-  } else if (T.modern) top += 6;
-  const round = g.type === 'pie' || g.type === 'donut';
-
-  if (round) {
-    // one series, part-to-whole; past 8 slices the rest folds into "Outros"
-    let items = labels.map((l, i) => ({ label: l, v: Math.max(0, series[0]?.values[i] || 0) })).filter((it) => it.v > 0);
-    if (items.length > 8) {
-      const rest = items.slice(7).reduce((a, b) => a + b.v, 0);
-      items = [...items.slice(0, 7), { label: 'Outros', v: rest }];
-    }
-    const total = items.reduce((a, b) => a + b.v, 0) || 1;
-    const leg = g.legend !== false ? legendRow(items.map((it) => it.label), pad, top + 8, W - pad * 2, 'square', T) : { svg: '', height: 0 };
-    out += leg.svg;
-    top += leg.height + (leg.height ? 6 : 0);
-    const cx = W / 2;
-    const cy = top + (H - top - pad) / 2;
-    const r = Math.max(10, Math.min(W / 2 - pad, (H - top - pad) / 2));
-    const ri = g.type === 'donut' ? r * (T.modern ? 0.68 : 0.58) : 0;
-    if (T.modern && ri) out += `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n((r + ri) / 2)}" fill="none" stroke="${T.track || T.grid}" stroke-width="${n(r - ri)}"/>`;
-    let a0 = -Math.PI / 2;
-    let slices = '';
-    for (const [i, it] of items.entries()) {
-      const a1 = a0 + (it.v / total) * Math.PI * 2;
-      const large = a1 - a0 > Math.PI ? 1 : 0;
-      const p = (a, rr) => `${n(cx + rr * Math.cos(a))} ${n(cy + rr * Math.sin(a))}`;
-      const full = items.length === 1;
-      const d = full
-        ? ri
-          ? `M${p(0, r)} A${r} ${r} 0 1 1 ${p(Math.PI, r)} A${r} ${r} 0 1 1 ${p(0, r)} M${p(0, ri)} A${ri} ${ri} 0 1 0 ${p(Math.PI, ri)} A${ri} ${ri} 0 1 0 ${p(0, ri)} Z`
-          : `M${p(0, r)} A${r} ${r} 0 1 1 ${p(Math.PI, r)} A${r} ${r} 0 1 1 ${p(0, r)} Z`
-        : ri
-          ? `M${p(a0, r)} A${r} ${r} 0 ${large} 1 ${p(a1, r)} L${p(a1, ri)} A${ri} ${ri} 0 ${large} 0 ${p(a0, ri)} Z`
-          : `M${n(cx)} ${n(cy)} L${p(a0, r)} A${r} ${r} 0 ${large} 1 ${p(a1, r)} Z`;
-      // surface gap between slices
-      slices += `<path d="${d}" fill="${T.colors[i % 8]}" stroke="${T.surface}" stroke-width="${T.modern ? 3 : 2}" stroke-linejoin="round" fill-rule="evenodd"/>`;
-      const share = it.v / total;
-      if (g.values !== false && share >= 0.06) {
-        const am = (a0 + a1) / 2;
-        const rl = ri ? (r + ri) / 2 : r * 0.62;
-        slices += txt(cx + rl * Math.cos(am), cy + rl * Math.sin(am), Math.round(share * 100) + '%', { size: 12, color: '#ffffff', anchor: 'middle', weight: 700 });
-      }
-      a0 = a1;
-    }
-    out += T.glow ? `<g filter="url(#glow)">${slices}</g>` : slices;
-    if (g.type === 'donut') {
-      if (T.modern) {
-        const big = Math.max(14, Math.min(28, ri * 0.42));
-        out += txt(cx, cy - big * 0.28, fmt(total), { size: big, color: T.ink, anchor: 'middle', weight: 700 });
-        out += txt(cx, cy + big * 0.62, 'Total', { size: 11, color: T.ink2, anchor: 'middle', weight: 600 });
-      } else out += txt(cx, cy, fmt(total), { size: 18, color: INK, anchor: 'middle', weight: 700 });
-    }
-    return chartFrame(W, H, T, out, 0);
-  }
-
-  const multi = series.length >= 2;
-  if (multi && g.legend !== false) {
-    const leg = legendRow(series.map((s) => s.name), pad, top + 6, W - pad * 2, g.type === 'line' ? 'line' : 'square', T);
-    out += leg.svg;
-    top += leg.height + 4;
-  }
-  const stacked = g.type === 'stacked';
-  const all = stacked ? labels.map((_, i) => series.reduce((a, s) => a + Math.max(0, s.values[i]), 0)) : series.flatMap((s) => s.values);
-  const lo0 = Math.min(0, ...all, stacked ? 0 : Infinity);
-  const hi0 = Math.max(0, ...all);
-  const sc = niceScale(lo0, hi0);
-  const ticks = [];
-  for (let v = sc.lo; v <= sc.hi + sc.step / 2; v += sc.step) ticks.push(n(v));
-  const tickW = Math.max(...ticks.map((t) => textWidth(fmt(t), 11)));
-  const horiz = g.type === 'bar';
-  const gridLine = (x1, y1, x2, y2) => `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${T.grid}" stroke-width="1"${T.dash ? ` stroke-dasharray="${T.dash}"` : ''}/>`;
-  const allPos = all.every((v) => v >= 0);
-  let marks = '';
-
-  if (horiz) {
-    const labW = Math.min(W * 0.32, Math.max(...labels.map((l) => textWidth(l, 12)), 10) + 8);
-    const x0 = pad + labW;
-    const x1 = W - pad - 10;
-    const y0 = top + 6;
-    const y1 = H - pad - 18;
-    const X = (v) => x0 + ((v - sc.lo) / (sc.hi - sc.lo)) * (x1 - x0);
-    for (const t of ticks) {
-      out += gridLine(X(t), y0, X(t), y1);
-      out += txt(X(t), y1 + 12, fmt(t), { size: 11, anchor: 'middle', color: T.ink2 });
-    }
-    const band = (y1 - y0) / Math.max(1, labels.length);
-    const k = Math.max(1, series.length);
-    const gap = T.modern ? 4 : 2;
-    const bh = Math.min(T.modern ? 16 : 24, (band * 0.72 - (k - 1) * gap) / k);
-    const groupH = bh * k + (k - 1) * gap;
-    labels.forEach((l, i) => {
-      const gy = y0 + band * i + (band - groupH) / 2;
-      out += txt(x0 - 8, y0 + band * i + band / 2, l, { size: 12, color: T.modern ? T.ink2 : INK, anchor: 'end', weight: T.modern ? 600 : 400 });
-      series.forEach((s, j) => {
-        const v = s.values[i];
-        const a = X(Math.min(0, v));
-        const b = X(Math.max(0, v));
-        const y = gy + j * (bh + gap);
-        if (T.track && allPos) marks += bar(X(0), y, x1 - X(0), bh, 'right', T.track, bh / 2);
-        marks += bar(a, y, b - a, bh, v < 0 ? 'left' : 'right', fill(j, 'h'), T.modern ? bh / 2 : 4);
-        if (g.values && textWidth(fmt(v), 11) + 6 < x1 - b + 8) marks += txt(v < 0 ? a - 4 : b + 4, y + bh / 2, fmt(v), { size: 11, color: T.ink, anchor: v < 0 ? 'end' : 'start', weight: T.modern ? 600 : 400 });
-      });
-    });
-    if (!T.modern || !allPos) out += `<line x1="${n(X(0))}" y1="${n(y0)}" x2="${n(X(0))}" y2="${n(y1)}" stroke="${T.base}" stroke-width="1"/>`;
-  } else {
-    const x0 = pad + tickW + 8;
-    const x1 = W - pad - (g.type === 'line' && g.values ? 30 : 4);
-    const y0 = top + 10;
-    const y1 = H - pad - 20;
-    const Y = (v) => y1 - ((v - sc.lo) / (sc.hi - sc.lo)) * (y1 - y0);
-    for (const t of ticks) {
-      out += gridLine(x0, Y(t), x1, Y(t));
-      out += txt(x0 - 8, Y(t), fmt(t), { size: 11, anchor: 'end', color: T.ink2 });
-    }
-    const band = (x1 - x0) / Math.max(1, labels.length);
-    const step = Math.max(1, Math.ceil(labels.reduce((m, l) => Math.max(m, textWidth(l, 11)), 0) / (band - 6)));
-    labels.forEach((l, i) => {
-      if (i % step === 0) out += txt(x0 + band * i + band / 2, y1 + 14, l, { size: 11, color: T.ink2, anchor: 'middle', weight: T.modern ? 600 : 400 });
-    });
-    if (g.type === 'column' || stacked) {
-      const k = stacked ? 1 : Math.max(1, series.length);
-      const gap = T.modern ? 5 : 2;
-      const bw = Math.min(T.modern ? 18 : 24, (band * 0.72 - (k - 1) * gap) / k);
-      const groupW = bw * k + (k - 1) * gap;
-      const rad = T.modern ? bw / 2 : 4;
-      labels.forEach((_, i) => {
-        const gx = x0 + band * i + (band - groupW) / 2;
-        let acc = 0;
-        series.forEach((s, j) => {
-          const v = s.values[i];
-          if (stacked) {
-            if (v <= 0) return;
-            const yTop = Y(acc + v);
-            const yBot = Y(acc);
-            const isTop = series.slice(j + 1).every((o) => !(o.values[i] > 0));
-            if (T.track && !acc) marks += bar(gx, y0, bw, Y(0) - y0, 'up', T.track, rad);
-            // surface gap between stacked segments
-            const segH = Math.max(0, yBot - yTop - (acc ? 2 : 0));
-            marks += isTop ? bar(gx, yTop, bw, segH, 'up', fill(j), rad) : `<rect x="${n(gx)}" y="${n(yTop)}" width="${n(bw)}" height="${n(segH)}" fill="${fill(j)}"/>`;
-            acc += v;
-            if (isTop && g.values) marks += txt(gx + bw / 2, yTop - 9, fmt(acc), { size: 11, color: T.ink, anchor: 'middle', weight: T.modern ? 600 : 400 });
-            return;
-          }
-          const x = gx + j * (bw + gap);
-          const a = Y(Math.max(0, v));
-          const b = Y(Math.min(0, v));
-          if (T.track && allPos) marks += bar(x, y0, bw, Y(0) - y0, 'up', T.track, rad);
-          marks += bar(x, a, bw, b - a, v < 0 ? 'down' : 'up', fill(j), rad);
-          if (g.values && textWidth(fmt(v), 11) <= bw + 14) marks += txt(x + bw / 2, v < 0 ? b + 9 : a - 9, fmt(v), { size: 11, color: T.ink, anchor: 'middle', weight: T.modern ? 600 : 400 });
-        });
-      });
-    } else {
-      // line / area: lines with markers ringed in the surface colour
-      const base = Y(Math.max(sc.lo, 0));
-      const lines = series.map((s) => s.values.map((v, i) => [x0 + band * i + band / 2, Y(v)]));
-      const pathOf = (pts) => (T.modern ? smoothPath(pts) : pts.map(([x, y], i) => `${i ? 'L' : 'M'}${n(x)} ${n(y)}`).join(' '));
-      // all area fills first, then every line on top, so no series hides another's line
-      if (g.type === 'area')
-        lines.forEach((pts, j) => {
-          if (!pts.length) return;
-          const op = series.length > 1 ? 0.22 : 0.3;
-          marks += `<path d="${pathOf(pts)} L${n(pts.at(-1)[0])} ${n(base)} L${n(pts[0][0])} ${n(base)} Z" fill="${T.modern && series.length === 1 ? `url(#ga${j})` : T.colors[j % 8]}"${T.modern && series.length === 1 ? '' : ` fill-opacity="${T.glow ? op * 0.8 : op}"`}/>`;
-        });
-      lines.forEach((pts, j) => {
-        const c = T.colors[j % 8];
-        if (!pts.length) return;
-        marks += `<path d="${pathOf(pts)}" fill="none" stroke="${c}" stroke-width="${T.modern ? 3 : 2}" stroke-linejoin="round" stroke-linecap="round"${T.glow ? ' filter="url(#glow)"' : ''}/>`;
-        if (pts.length <= 24)
-          for (const [x, y] of pts)
-            marks += T.modern ? `<circle cx="${n(x)}" cy="${n(y)}" r="4.5" fill="${T.glow ? '#ffffff' : T.surface}" stroke="${c}" stroke-width="2.5"${T.glow ? ' filter="url(#glow)"' : ''}/>` : `<circle cx="${n(x)}" cy="${n(y)}" r="4" fill="${c}" stroke="#ffffff" stroke-width="2"/>`;
-        if (g.values) marks += txt(pts.at(-1)[0] + 9, pts.at(-1)[1], fmt(series[j].values.at(-1)), { size: 11, color: T.ink, weight: T.modern ? 600 : 400 });
-      });
-    }
-    if (!T.modern || !allPos || g.type === 'line' || g.type === 'area') out += `<line x1="${n(x0)}" y1="${n(Y(0))}" x2="${n(x1)}" y2="${n(Y(0))}" stroke="${T.base}" stroke-width="1"/>`;
-  }
-  out += T.glow && (g.type === 'column' || stacked || horiz) ? `<g filter="url(#glow)">${marks}</g>` : marks;
-  return chartFrame(W, H, T, out, series.length);
-}
+// drawn by the chart component system (chart-kit.js)
+export { CHART_TYPES, CHART_STYLES, chartDefaults, chartSvg };
 
 // ---------------------------------------------------------------- shared
 export const graphicSvg = (g) => (g.kind === 'chart' ? chartSvg(g) : shapeSvg(g));
@@ -707,7 +389,7 @@ export const graphicAttrs = (g) => ({ src: svgDataUrl(graphicSvg(g)), width: Mat
 /** PNG data URL of an SVG image (Word does not take SVG without extra software). */
 export async function svgToPng(src, width, height) {
   const img = new Image();
-  img.src = src;
+  img.src = staticSvgSrc(src);
   await img.decode();
   const w = width || img.naturalWidth || 300;
   const hh = height || Math.round((w * (img.naturalHeight || 150)) / (img.naturalWidth || 300));
@@ -813,14 +495,26 @@ export async function shapeDialog(initial) {
   return r === 'ok' ? g : null;
 }
 
-/** Chart type, data grid (paste from a spreadsheet works) and options. */
+/** Chart type, style, data grid (paste from a spreadsheet works) and options. */
 export async function chartDialog(initial, maxWidth) {
+  await chartFontsReady();
   const g = JSON.parse(JSON.stringify(initial || chartDefaults()));
   if (!initial && maxWidth && maxWidth < g.w) Object.assign(g, { w: Math.max(260, maxWidth), h: Math.round((g.h * Math.max(260, maxWidth)) / g.w) });
+  g.style ||= 'classic'; // charts made before styles existed keep their look
+  g.icon ||= 'auto';
+  g.highlight ||= 'none';
   const preview = h('div.gx-preview.chart');
-  const render = () => (preview.innerHTML = chartSvg({ ...g, w: g.w, h: g.h }));
+  const render = () => preview.replaceChildren(h('img', { src: svgDataUrl(chartSvg(g)), alt: '' }));
   const grid = h('table.gx-grid');
-  const round = () => g.type === 'pie' || g.type === 'donut';
+  const oneSeries = () => ['pie', 'donut', 'progress', 'stats'].includes(g.type);
+  const swatch = (j) => (THEMES[g.style] || THEMES.classic).palette[j % 8];
+  const hint = h('small.gx-hint');
+  const HINTS = {
+    progress: 'O centro mostra a parte da primeira linha no total.',
+    goals: 'Valores em %. Com uma 2ª série, ela vira a meta (ex.: 8 de 10).',
+    heatmap: 'Linhas = semanas (ou o que quiser), colunas = dias. Valores maiores, cor mais forte.',
+    stats: 'Cada linha vira um cartão com o número em destaque.',
+  };
 
   const buildGrid = () => {
     const head = h(
@@ -831,7 +525,7 @@ export async function chartDialog(initial, maxWidth) {
         const inp = h('input', { value: s.name, placeholder: `Série ${j + 1}` });
         inp.addEventListener('input', () => ((s.name = inp.value), render()));
         const del = g.series.length > 1 ? h('button.gx-del', { type: 'button', title: 'Remover série', onclick: () => (g.series.splice(j, 1), buildGrid(), render()) }, icon('X')) : null;
-        return h('th', { class: round() && j > 0 ? 'off' : '' }, h('i.gx-sw', { style: { background: SERIES[j % 8] } }), inp, del);
+        return h('th', { class: oneSeries() && j > 0 ? 'off' : '' }, h('i.gx-sw', { style: { background: swatch(j) } }), inp, del);
       }),
     );
     const rows = g.labels.map((l, i) => {
@@ -847,11 +541,12 @@ export async function chartDialog(initial, maxWidth) {
           const inp = h('input', { value: s.values[i] ?? '', inputmode: 'decimal' });
           inp.addEventListener('input', () => ((s.values[i] = parseFloat(inp.value.replace(/\./g, '').replace(',', '.')) || 0), render()));
           inp.addEventListener('paste', (e) => pasteTable(e, i, j));
-          return h('td', { class: round() && j > 0 ? 'off' : '' }, inp);
+          return h('td', { class: oneSeries() && j > 0 ? 'off' : '' }, inp);
         }),
       );
     });
     grid.replaceChildren(h('thead', {}, head), h('tbody', {}, rows));
+    hint.textContent = HINTS[g.type] || '';
   };
   // a block copied from Excel/Sheets arrives as tab-separated lines
   const pasteTable = (e, i0, j0) => {
@@ -874,11 +569,20 @@ export async function chartDialog(initial, maxWidth) {
     render();
   };
 
+  const title = h('input.input', { value: g.title || '', placeholder: 'Título do gráfico (opcional)' });
+  title.addEventListener('input', () => ((g.title = title.value), render()));
+  // untouched example data follows the type, so each type starts from a sensible sample
+  const dataKey = () => JSON.stringify([g.title, g.labels, g.series]);
+  const sampleKey = (t) => JSON.stringify([SAMPLES[t].title, SAMPLES[t].labels, SAMPLES[t].series]);
   const types = h(
     'div.gx-types',
     {},
     CHART_TYPES.map((t) =>
       h('button', { type: 'button', class: t.id === g.type ? 'on' : '', title: t.label, dataset: { id: t.id }, onclick: (e) => {
+        if (SAMPLES[g.type] && dataKey() === sampleKey(g.type)) {
+          Object.assign(g, JSON.parse(JSON.stringify(SAMPLES[t.id])));
+          title.value = g.title;
+        }
         g.type = t.id;
         types.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === t.id));
         buildGrid();
@@ -887,7 +591,6 @@ export async function chartDialog(initial, maxWidth) {
       } }, icon(t.icon), h('span', {}, t.label)),
     ),
   );
-  g.style ||= 'classic'; // charts made before styles existed keep their look
   const styles = h(
     'div.gx-styles',
     {},
@@ -895,18 +598,23 @@ export async function chartDialog(initial, maxWidth) {
       h('button', { type: 'button', class: (st.id === g.style ? 'on ' : '') + 'st-' + st.id, dataset: { id: st.id }, onclick: (e) => {
         g.style = st.id;
         styles.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === st.id));
+        buildGrid();
         render();
         e.currentTarget.blur();
       } }, h('i'), st.label),
     ),
   );
-  const title = h('input.input', { value: g.title || '', placeholder: 'Título do gráfico (opcional)' });
-  title.addEventListener('input', () => ((g.title = title.value), render()));
-  const check = (key, label) => h('label.check', {}, h('input', { type: 'checkbox', checked: g[key] !== false && !!(g[key] ?? key === 'legend'), onchange: (e) => ((g[key] = e.target.checked), render()) }), label);
+  const select = (key, options) => {
+    const el = h('select.select.gx-sel', {}, options.map(([v, label]) => h('option', { value: v, selected: g[key] === v }, label)));
+    el.addEventListener('change', () => ((g[key] = el.value), render()));
+    return el;
+  };
+  const check = (key, label, def) => h('label.check', {}, h('input', { type: 'checkbox', checked: g[key] ?? def, onchange: (e) => ((g[key] = e.target.checked), render()) }), label);
   const sizeW = h('input.input', { type: 'number', min: 200, max: 1400, value: g.w });
-  const sizeH = h('input.input', { type: 'number', min: 140, max: 1000, value: g.h });
+  const sizeH = h('input.input', { type: 'number', min: 120, max: 1000, value: g.h });
   sizeW.addEventListener('input', () => ((g.w = Math.max(200, parseInt(sizeW.value, 10) || 600)), render()));
-  sizeH.addEventListener('input', () => ((g.h = Math.max(140, parseInt(sizeH.value, 10) || 340)), render()));
+  sizeH.addEventListener('input', () => ((g.h = Math.max(120, parseInt(sizeH.value, 10) || 340)), render()));
+  const replay = h('button.btn.sm.ghost', { type: 'button', title: 'Ver a animação de novo', onclick: () => render() }, icon('Play'), 'Animar');
   buildGrid();
   render();
   const body = h(
@@ -928,8 +636,17 @@ export async function chartDialog(initial, maxWidth) {
           h('button.btn.sm.ghost', { type: 'button', disabled: g.series.length >= 8, onclick: (e) => { if (g.series.length < 8) (g.series.push({ name: `Série ${g.series.length + 1}`, values: g.labels.map(() => 0) }), buildGrid(), render()); e.currentTarget.disabled = g.series.length >= 8; } }, icon('Plus'), 'Série'),
           h('small', {}, 'Dica: cole uma tabela do Excel ou Planilhas numa célula.'),
         ),
+        hint,
       ),
-      h('div.gx-chart-side', {}, preview, h('div.field', {}, h('label', {}, 'Estilo'), styles), h('div.gx-row', {}, check('legend', 'Legenda'), check('values', 'Mostrar valores')), h('div.gx-row', {}, h('div.field', {}, h('label', {}, 'Largura (px)'), sizeW), h('div.field', {}, h('label', {}, 'Altura (px)'), sizeH))),
+      h(
+        'div.gx-chart-side',
+        {},
+        preview,
+        h('div.field', {}, h('label', {}, 'Estilo'), styles),
+        h('div.gx-row', {}, h('div.field', {}, h('label', {}, 'Ícone do título'), select('icon', CHART_ICONS)), h('div.field', {}, h('label', {}, 'Destaque (balão)'), select('highlight', [['none', 'Nenhum'], ['max', 'Maior valor'], ['last', 'Último valor']]))),
+        h('div.gx-row.gx-checks-row', {}, check('legend', 'Legenda', true), check('values', 'Mostrar valores', false), check('anim', 'Animação', true), replay),
+        h('div.gx-row', {}, h('div.field', {}, h('label', {}, 'Largura (px)'), sizeW), h('div.field', {}, h('label', {}, 'Altura (px)'), sizeH)),
+      ),
     ),
   );
   const r = await modal({ title: initial ? 'Editar gráfico' : 'Inserir gráfico', icon: 'ChartColumn', body, wide: true, actions: [{ label: 'Cancelar', value: null }, { label: initial ? 'Aplicar' : 'Inserir', value: 'ok', primary: true }] });
