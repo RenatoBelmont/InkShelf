@@ -112,56 +112,56 @@
         "ext": "md",
         "name": "Markdown",
         "description": "Documento Markdown",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-md.ico",
         "role": "Editor"
       },
       {
         "ext": "markdown",
         "name": "Markdown",
         "description": "Documento Markdown",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-md.ico",
         "role": "Editor"
       },
       {
         "ext": "txt",
         "name": "Texto",
         "description": "Documento de texto",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-txt.ico",
         "role": "Editor"
       },
       {
         "ext": "inks",
         "name": "InkShelf",
         "description": "Documento InkShelf",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-inks.ico",
         "role": "Editor"
       },
       {
         "ext": "pdf",
         "name": "PDF",
         "description": "Documento PDF",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-pdf.ico",
         "role": "Viewer"
       },
       {
         "ext": "epub",
         "name": "EPUB",
         "description": "Livro EPUB",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-epub.ico",
         "role": "Viewer"
       },
       {
         "ext": "docx",
         "name": "Word",
         "description": "Documento do Word",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-docx.ico",
         "role": "Editor"
       },
       {
         "ext": "doc",
         "name": "Word 97-2003",
         "description": "Documento do Word 97-2003",
-        "icon": "build/icon.ico",
+        "icon": "build/filetypes/inkshelf-docx.ico",
         "role": "Editor"
       }
     ],
