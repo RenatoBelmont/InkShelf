@@ -424,6 +424,13 @@ async function docxPage(p) {
   let contentIndex = null;
   const cindex = () => (contentIndex ||= new ContentIndex(dataDir(), library));
   ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
+  ipcMain.handle('web:page', async (_e, url) => (await import('./web.mjs')).fetchPage(url));
+  ipcMain.handle('web:image', async (_e, url, ref) => (await import('./web.mjs')).fetchImage(url, ref));
+  ipcMain.handle('web:articlesDir', () => {
+    const dir = settings.get('articlesDir') || path.join(app.getPath('documents'), 'InkShelf', 'Artigos');
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  });
   ipcMain.handle('comic:info', async (_e, file) => (await import('./comic.mjs')).comicInfo(file));
   ipcMain.handle('comic:page', async (_e, file, i) => (await import('./comic.mjs')).comicPage(file, i));
   ipcMain.handle('comic:close', async (_e, file) => (await import('./comic.mjs')).closeComic(file));

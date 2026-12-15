@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('shelf', {
   sync: { status: invoke('sync:status'), chooseFolder: invoke('sync:chooseFolder'), setFolder: invoke('sync:setFolder'), run: invoke('sync:run'), backup: invoke('sync:backup'), backups: invoke('sync:backups'), openBackups: invoke('sync:openBackups'), restore: invoke('sync:restore'), onChanged: on('sync:changed') },
   review: { state: invoke('review:state'), grade: invoke('review:grade'), suspend: invoke('review:suspend'), newPerDay: invoke('review:newPerDay') },
   kindle: { find: invoke('kindle:find'), import: invoke('kindle:import'), update: invoke('kindle:update'), removeBook: invoke('kindle:removeBook') },
+  web: { page: invoke('web:page'), image: invoke('web:image'), articlesDir: invoke('web:articlesDir') },
   comic: { info: invoke('comic:info'), page: invoke('comic:page'), close: invoke('comic:close') },
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
   audiobook: { chapters: invoke('audiobook:chapters'), folder: invoke('audiobook:folder') },

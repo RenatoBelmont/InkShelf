@@ -34,6 +34,7 @@ const CHIPS = [
   { id: 'pdf', label: 'PDF', color: '#e8505b', glyph: GLYPHS.pdf },
   { id: 'epub', label: 'EPUB', color: '#8a7cc4', glyph: GLYPHS.epub },
   { id: 'comic', label: 'Quadrinhos', color: '#e0a12b', glyph: GLYPHS.comic },
+  { id: 'later', label: 'Ler depois', color: '#3f9e98', glyph: GLYPHS.later },
   { id: 'md', label: 'Markdown', color: '#3d5a80', glyph: GLYPHS.md },
   { id: 'txt', label: 'Textos', color: '#5fa36a', glyph: GLYPHS.txt },
   { id: 'word', label: 'Word', color: '#2f6fc4', glyph: GLYPHS.word },
@@ -108,7 +109,8 @@ export class Hub {
   }
 
   books(all = this.visibleItems()) {
-    return all.filter((i) => kindOf(i) === 'book');
+    // saved web articles have their own list (Ler depois)
+    return all.filter((i) => kindOf(i) === 'book' && !i.article);
   }
 
   filtered() {
@@ -121,7 +123,8 @@ export class Hub {
     else if (isDocs(f)) items = items.filter((i) => kindOf(i) === 'doc' && (f === 'docs' || i.type === f.slice(5)));
     else if (this.query) {
       /* the search box looks everywhere */
-    } else if (f === 'reading') items = this.books(items).filter((i) => i.progress > 0.005 && i.progress < 0.995);
+    } else if (f === 'later') items = items.filter((i) => i.article);
+    else if (f === 'reading') items = this.books(items).filter((i) => i.progress > 0.005 && i.progress < 0.995);
     else if (f === 'all') items = this.books(items);
     else items = this.books(items).filter((i) => i.type === f);
     if (this.query) {
@@ -200,9 +203,11 @@ export class Hub {
             ? books.filter((i) => i.progress > 0.005 && i.progress < 0.995).length
             : id === 'recent'
               ? state.items.filter((i) => !i.hidden && i.lastOpened).length
-              : books.filter((i) => i.type === id).length;
+              : id === 'later'
+                ? all.filter((i) => i.article).length
+                : books.filter((i) => i.type === id).length;
     this.chipsEl.replaceChildren(
-      ...CHIPS.filter((c) => ['all', 'reading', 'fav', 'recent'].includes(c.id) || count(c.id) || this.filter === c.id).map((c) =>
+      ...CHIPS.filter((c) => ['all', 'reading', 'fav', 'recent', 'later'].includes(c.id) || count(c.id) || this.filter === c.id).map((c) =>
         h(
           'button.chip',
           { class: this.filter === c.id ? 'on' : '', onclick: () => ((this.filter = c.id), this.render()) },
@@ -342,15 +347,17 @@ export class Hub {
       ? h('button.btn.sm.raised.find-inside', { onclick: () => ((this.find = { q: this.search.value.trim(), all: false }), this.search.value = '', (this.query = ''), emit('hub:open-page', 'find')) }, icon('TextSearch'), `Buscar “${this.search.value.trim()}” dentro dos arquivos`)
       : null;
     const shelfBtn = shelf && !this.query ? h('button.icon-btn.sm', { title: 'Opções da estante', onclick: (e) => shelfOptions(e.currentTarget, shelf, () => ((this.filter = 'all'), this.render())) }, icon('Ellipsis')) : null;
-    const head = h('div.section-head', { class: shelf ? 'shelf-head' : '', style: shelf ? { '--c': shelf.color } : null }, h('h2', {}, shelf ? icon('LibraryBig') : null, title, h('span.count', {}, items.length)), shelfBtn, inside, sort, docs ? null : viewSeg);
+    const later = this.filter === 'later' && !this.query;
+    const laterBtn = later ? h('button.btn.sm.coral', { onclick: () => import('./articles.js').then((m) => m.addArticle()) }, icon('Link'), 'Salvar link') : null;
+    const head = h('div.section-head', { class: shelf ? 'shelf-head' : '', style: shelf ? { '--c': shelf.color } : null }, h('h2', {}, shelf ? icon('LibraryBig') : null, title, h('span.count', {}, items.length)), shelfBtn, laterBtn, inside, sort, docs ? null : viewSeg);
     let body;
     if (!items.length) {
       body = h(
         'div.empty-shelf',
         {},
         h('div.empty-books', { html: [0, 1, 2].map((i) => miniBook(['#e8505b', '#8a7cc4', '#5fa36a'][i], '')).join('') }),
-        h('h3', {}, shelf ? 'Estante vazia' : docs ? 'Nenhum documento por aqui' : state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
-        h('p', {}, shelf ? 'Arraste livros e documentos até o nome desta estante, lá em cima, ou clique com o botão direito em um item › Estantes.' : state.items.length ? 'Tente outro filtro ou outra busca.' : 'Adicione uma pasta ou arraste arquivos para esta janela.'),
+        h('h3', {}, later ? 'Nenhum artigo guardado' : shelf ? 'Estante vazia' : docs ? 'Nenhum documento por aqui' : state.items.length ? 'Nada por aqui' : 'Nenhum livro ainda'),
+        h('p', {}, later ? 'Copie o link de uma notícia, artigo ou post e clique em Salvar link. O InkShelf guarda só o texto e as imagens, sem anúncios, para ler quando quiser, mesmo sem internet.' : shelf ? 'Arraste livros e documentos até o nome desta estante, lá em cima, ou clique com o botão direito em um item › Estantes.' : state.items.length ? 'Tente outro filtro ou outra busca.' : 'Adicione uma pasta ou arraste arquivos para esta janela.'),
         !state.items.length ? h('div.row', {}, h('button.btn.coral', { onclick: () => this.addFolder() }, icon('FolderPlus'), 'Acompanhar pasta'), h('button.btn.raised', { onclick: () => this.importFiles() }, icon('Upload'), 'Importar arquivos')) : null,
       );
     } else if (docs) {

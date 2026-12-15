@@ -51,6 +51,16 @@ nav ol { list-style: none; padding-left: 0; }
 nav li { margin: .5em 0; }
 `;
 
+// saved web articles: no title page, the headline opens the text
+const ARTICLE_CSS = `
+h1 { text-align: left; margin: 1em 0 .4em; page-break-before: avoid; break-before: avoid; }
+.art-meta { color: #777; font-size: .85em; margin: 0 0 1.6em; text-align: left; }
+.art-meta a { color: inherit; }
+figure { margin: 1.2em 0; }
+figcaption { font-size: .85em; color: #666; text-align: center; margin-top: .4em; }
+p { text-align: left; }
+`;
+
 export async function writeEpub(out, book) {
   const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
@@ -87,6 +97,8 @@ export async function writeEpub(out, book) {
     spine.push('<itemref idref="cover" linear="yes"/>');
   }
 
+  if (book.article) zip.file('OEBPS/styles/book.css', css(book.font || 'Literata') + ARTICLE_CSS);
+  if (!book.article) {
   zip.file(
     'OEBPS/text/title.xhtml',
     page(
@@ -97,6 +109,7 @@ export async function writeEpub(out, book) {
   );
   manifest.push('<item id="titlepage" href="text/title.xhtml" media-type="application/xhtml+xml"/>');
   spine.push('<itemref idref="titlepage"/>');
+  }
 
   const navItems = [];
   book.chapters.forEach((ch, i) => {
@@ -117,7 +130,7 @@ export async function writeEpub(out, book) {
       'Sumário',
       lang,
       `<nav epub:type="toc" id="toc"><h1>Sumário</h1><ol>${navItems.map((n) => `<li><a href="${n.href}">${esc(n.title)}</a></li>`).join('')}</ol></nav>
-<nav epub:type="landmarks" hidden="hidden"><ol>${book.cover ? '<li><a epub:type="cover" href="text/cover.xhtml">Capa</a></li>' : ''}<li><a epub:type="titlepage" href="text/title.xhtml">Folha de rosto</a></li>${navItems[0] ? `<li><a epub:type="bodymatter" href="${navItems[0].href}">Início</a></li>` : ''}</ol></nav>`,
+<nav epub:type="landmarks" hidden="hidden"><ol>${book.cover ? '<li><a epub:type="cover" href="text/cover.xhtml">Capa</a></li>' : ''}${book.article ? '' : '<li><a epub:type="titlepage" href="text/title.xhtml">Folha de rosto</a></li>'}${navItems[0] ? `<li><a epub:type="bodymatter" href="${navItems[0].href}">Início</a></li>` : ''}</ol></nav>`,
     ).replace('href="../styles/book.css"', 'href="styles/book.css"'),
   );
   manifest.push('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>');

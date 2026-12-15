@@ -124,6 +124,7 @@ export const GLYPHS = {
   txt: '<rect x="12" y="12" width="13" height="2.6" rx="1.3" fill="#fff"/><rect x="12" y="17" width="10" height="2.6" rx="1.3" fill="#fff" opacity=".8"/><rect x="12" y="22" width="13" height="2.6" rx="1.3" fill="#fff" opacity=".6"/>',
   inks: '<path d="M18 11s-5 6-5 9.5a5 5 0 0 0 10 0C23 17 18 11 18 11z" fill="#fff"/>',
   comic: '<path d="M10 13h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-4 3.5V24h-4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z" fill="#fff"/><circle cx="14" cy="18.5" r="1.3" fill="#e0a12b"/><circle cx="18" cy="18.5" r="1.3" fill="#e0a12b"/><circle cx="22" cy="18.5" r="1.3" fill="#e0a12b"/>',
+  later: '<rect x="11" y="12" width="15" height="15" rx="2.5" fill="#fff"/><rect x="13.5" y="15" width="10" height="2.4" rx="1" fill="#3f9e98"/><rect x="13.5" y="19" width="6" height="1.8" rx=".9" fill="#3f9e98"/><rect x="13.5" y="22.5" width="8" height="1.8" rx=".9" fill="#3f9e98"/>',
   word: '<text x="18" y="27" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Fredoka, sans-serif">W</text>',
   fav: '<path d="M18 27s-7-4.3-7-9a4 4 0 0 1 7-2.5A4 4 0 0 1 25 18c0 4.7-7 9-7 9z" fill="#fff"/>',
   reading: '<path d="M14 15l9 5-9 5z" fill="#fff"/>',

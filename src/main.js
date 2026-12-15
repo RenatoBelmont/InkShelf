@@ -362,6 +362,17 @@ function setupFullscreenAndErrors() {
   window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason));
 }
 
+/** A link pasted on the shelf (not into a field) is saved to read later. */
+function setupPaste() {
+  window.addEventListener('paste', (e) => {
+    if (active?.kind !== 'hub' || e.target.closest?.('input, textarea, [contenteditable]')) return;
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (!/^https?:\/\/\S+$/i.test(text)) return;
+    e.preventDefault();
+    import('./hub/articles.js').then((m) => m.saveArticle(text));
+  });
+}
+
 function setupKeys() {
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
@@ -459,6 +470,7 @@ async function boot() {
   window.shelf.app.onNavigate?.((page) => showHubFilter(page));
   setupDrop();
   setupKeys();
+  setupPaste();
   setupFullscreenAndErrors();
   loadGoogleInstalled();
 
