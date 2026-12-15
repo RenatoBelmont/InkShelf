@@ -306,14 +306,16 @@ svg.lucide {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--raised);
+  /* the icon's own cream, so the logo tile blends into the circle */
+  background: #fff3ea;
   display: grid;
   place-items: center;
   box-shadow: var(--shadow);
   margin-bottom: 26px;
+  overflow: hidden;
 }
 .rail .avatar img {
-  width: 30px;
+  width: 40px;
 }
 .rail-btn {
   width: 46px;
