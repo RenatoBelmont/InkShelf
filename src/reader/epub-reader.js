@@ -38,7 +38,10 @@ export class EpubReader extends ReaderBase {
   }
 
   extraTools() {
-    return h('button.r-tool', { title: 'Fonte e espaçamento', onclick: (e) => this.typeMenu(e.currentTarget) }, icon('Type'));
+    return [
+      h('button.r-tool', { title: 'Fonte e espaçamento', onclick: (e) => this.typeMenu(e.currentTarget) }, icon('Type')),
+      h('button.r-tool', { title: 'Gerar audiobook (MP3)', onclick: () => this.item && import('./audiobook.js').then((m) => m.openAudiobook(this.item)) }, icon('Headphones')),
+    ];
   }
 
   async load() {

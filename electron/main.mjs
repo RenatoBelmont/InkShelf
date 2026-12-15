@@ -416,6 +416,15 @@ async function docxPage(p) {
   let contentIndex = null;
   const cindex = () => (contentIndex ||= new ContentIndex(dataDir(), library));
   ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
+  ipcMain.handle('audiobook:chapters', (_e, id) => cindex().chapters(id));
+  ipcMain.handle('audiobook:folder', async (_e, name) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Onde salvar o audiobook?', defaultPath: app.getPath('music'), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const safe = String(name || 'Audiobook').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Audiobook';
+    const dir = path.join(r.filePaths[0], safe);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  });
   ipcMain.handle('search:storePdf', (_e, id, texts) => cindex().storePdf(id, texts));
   ipcMain.handle('search:query', (_e, q, opts) => cindex().query(q, opts));
 

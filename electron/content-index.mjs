@@ -129,7 +129,16 @@ export class ContentIndex {
     );
   }
 
-  async extract(it) {
+  async extract(it, { split = true } = {}) {
+    this.split = split;
+    try {
+      return await this.extract1(it);
+    } finally {
+      this.split = true;
+    }
+  }
+
+  async extract1(it) {
     const p = it.path;
     if (it.type === 'epub') return this.epub(p);
     if (it.type === 'inks') {
@@ -171,7 +180,7 @@ export class ContentIndex {
     for (const x of parts) {
       const t = clean(x.text || '');
       if (!t) continue;
-      if (x.head || t.length < 6000) out.push({ label: x.head || 'Documento', loc: { find: true }, text: t });
+      if (x.head || t.length < 6000 || this.split === false) out.push({ label: x.head || 'Documento', loc: { find: true }, text: t });
       else for (let i = 0, n = 1; i < t.length; i += 5000, n++) out.push({ label: `Trecho ${n}`, loc: { find: true }, text: t.slice(i, i + 5200) });
     }
     return out;
@@ -232,6 +241,13 @@ export class ContentIndex {
    * Phrase search (accents and case ignored). With allWords, a place matches
    * when it holds every word. Results are grouped by file.
    */
+  /** Chapters for an audiobook: the same places as the search, without cutting long sections. */
+  async chapters(id) {
+    const it = this.library.items[id];
+    if (!it || it.type === 'pdf') return [];
+    return (await this.extract(it, { split: false })).map((x) => ({ title: x.label, text: x.text }));
+  }
+
   query(q, { allWords = false, limit = 400 } = {}) {
     const needle = fold(clean(q));
     if (needle.length < 2) return { files: [], total: 0 };

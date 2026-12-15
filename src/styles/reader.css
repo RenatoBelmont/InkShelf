@@ -1309,3 +1309,35 @@ body:has(.signer) .modal-back { z-index: 960; }
 .toast .toast-act { margin-left: 10px; border: 0; border-radius: 999px; padding: 5px 12px; background: var(--coral); white-space: nowrap; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .toast:has(.toast-act) { pointer-events: auto; max-width: 720px; }
 .toast:has(.toast-act) > span { display: flex; align-items: center; }
+
+/* ---------- audiobook ---------- */
+.ab-dlg { display: grid; gap: 16px; }
+.ab-sec h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.ab-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ab-voices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ab-voice { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--card); }
+.ab-voice.on { border-color: var(--coral); background: var(--raised); }
+.ab-voice input:disabled + .ab-vname { opacity: .6; }
+.ab-vname { display: grid; flex: 1; font-weight: 600; }
+.ab-vname small { font-weight: 400; color: var(--muted); }
+.ab-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
+.ab-rate { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--raised); color: var(--text); font: inherit; }
+.ab-list { max-height: 250px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px; background: var(--card); }
+.ab-ch { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.ab-ch:hover { background: var(--card-2); }
+.ab-ch span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-ch small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ab-est { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-2); }
+.ab-est svg { width: 16px; height: 16px; }
+.ab-dlg .small { font-size: 12.5px; margin: 0; }
+.ab-link { border: 0; background: none; color: var(--coral); font: inherit; font-weight: 600; cursor: pointer; padding: 0; margin-left: 8px; }
+.ab-panel { position: fixed; right: 20px; bottom: 20px; width: 330px; z-index: 950; background: var(--raised); color: var(--text); border-radius: 16px; box-shadow: var(--shadow-lg); padding: 12px 14px; display: grid; gap: 8px; font-size: 13px; }
+.ab-p-head { display: flex; align-items: center; gap: 8px; }
+.ab-p-head b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-p-head > svg { width: 18px; height: 18px; color: var(--coral); }
+.ab-p-line { color: var(--text-2); line-height: 1.4; }
+.ab-panel.done .ocr-prog i { background: var(--mint); }
+.ab-panel.err .ocr-prog i { background: var(--coral); }
+.ab-panel.pulse { animation: abPulse .3s 3; }
+@keyframes abPulse { 50% { transform: scale(1.03); } }
+.ab-dlg input { accent-color: var(--coral); }
