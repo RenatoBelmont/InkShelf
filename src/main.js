@@ -78,6 +78,7 @@ function themeToggle() {
   );
 }
 
+on('hub:open-page', (f) => showHubFilter(f));
 function showHubFilter(f) {
   activate(tabs[0]);
   emit('hub:filter', f);
@@ -217,6 +218,26 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
 };
 
 actions.openItem = (it) => actions.openPath(it.path);
+/** Opens a file at a search result: the page, chapter or section, with the words marked. */
+actions.openSearchHit = async (p, loc, text) => {
+  const tab = await actions.openPath(p);
+  const r = tab?.inst;
+  if (!r) return;
+  for (let i = 0; i < 60 && !(r.pdf || r.rendition || r.editor); i++) await new Promise((res) => setTimeout(res, 100));
+  await new Promise((res) => setTimeout(res, 300));
+  if (loc?.page && r.goToSearchHit) r.goToSearchHit({ page: loc.page }, text.toLowerCase());
+  else if (loc?.href && r.rendition) {
+    await r.rendition.display(loc.href).catch(() => {});
+    r.lastQuery = text;
+    r.openSide('search');
+  } else if (r.editor) {
+    if (loc?.chapter && r.story) return r.story.openChapter(loc.chapter, { find: text });
+    r.toggleFind(true);
+    r.findInput.value = text;
+    r.editor.commands.setSearchTerm(text);
+    r.editor.commands.gotoMatch?.(1);
+  }
+};
 /** Opens a book at one of its highlights. */
 actions.openHighlight = async (p, hlId) => {
   const tab = await actions.openPath(p);

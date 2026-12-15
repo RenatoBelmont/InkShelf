@@ -1,5 +1,5 @@
 import { h, icon, ic, esc, showMenu, confirm, prompt, toast, modal, fmtSize, fmtDate, pathUtil, debounce } from '../ui/ui.js';
-import { state, on, setSetting } from '../lib/state.js';
+import { state, on, emit, setSetting } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
@@ -266,7 +266,11 @@ export class Hub {
       h('button', { class: view === 'shelf' ? 'on' : '', title: 'Estante', onclick: () => (setSetting({ view: 'shelf' }), this.renderShelf()) }, icon('LayoutGrid')),
       h('button', { class: view === 'list' ? 'on' : '', title: 'Lista', onclick: () => (setSetting({ view: 'list' }), this.renderShelf()) }, icon('List')),
     );
-    const head = h('div.section-head', {}, h('h2', {}, title, h('span.count', {}, items.length)), sort, viewSeg);
+    // the shelf search looks at names; offer the same words inside the files
+    const inside = this.query
+      ? h('button.btn.sm.raised.find-inside', { onclick: () => ((this.find = { q: this.search.value.trim(), all: false }), this.search.value = '', (this.query = ''), emit('hub:open-page', 'find')) }, icon('TextSearch'), `Buscar “${this.search.value.trim()}” dentro dos arquivos`)
+      : null;
+    const head = h('div.section-head', {}, h('h2', {}, title, h('span.count', {}, items.length)), inside, sort, viewSeg);
     let body;
     if (!items.length) {
       body = h(

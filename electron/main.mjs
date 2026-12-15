@@ -9,6 +9,7 @@ import { JsonStore } from './store.mjs';
 import { systemFonts, GoogleFonts } from './fonts.mjs';
 import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
+import { ContentIndex } from './content-index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -398,6 +399,13 @@ async function docxPage(p) {
     await versions().move(from, to);
     return to;
   });
+
+  // ---------- Search inside every file ----------
+  let contentIndex = null;
+  const cindex = () => (contentIndex ||= new ContentIndex(dataDir(), library));
+  ipcMain.handle('search:prepare', (e) => cindex().prepare((done, total) => !e.sender.isDestroyed() && e.sender.send('search:progress', done, total)));
+  ipcMain.handle('search:storePdf', (_e, id, texts) => cindex().storePdf(id, texts));
+  ipcMain.handle('search:query', (_e, q, opts) => cindex().query(q, opts));
 
   // ---------- Reading log ----------
   let statsStore = null;

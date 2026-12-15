@@ -1215,3 +1215,26 @@
 .nb-spacer { flex: 1; }
 .nb-none { color: var(--text-2); }
 .nb-loading { display: flex; align-items: center; gap: 10px; padding: 40px; color: var(--text-2); }
+.find-box { display: flex; align-items: center; gap: 12px; background: var(--raised); border-radius: 20px; padding: 8px 10px 8px 18px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.find-box > svg { width: 22px; height: 22px; color: var(--coral); flex: none; }
+.find-input { flex: 1; border: 0; background: none; font-size: 18px; padding: 10px 0; outline: none; color: var(--text); font-family: var(--font-read, Georgia, serif); }
+.find-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; padding: 0 8px; cursor: pointer; }
+.find-status { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); min-height: 22px; margin-bottom: 8px; flex-wrap: wrap; }
+.find-status:empty { min-height: 0; margin: 0; }
+.spinner.sm { width: 14px; height: 14px; border-width: 2px; }
+.find-bar { flex-basis: 100%; height: 4px; border-radius: 4px; background: var(--card-2); position: relative; overflow: hidden; }
+.find-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--coral); border-radius: 4px; transition: width .3s; }
+.find-results { display: flex; flex-direction: column; gap: 18px; padding-bottom: 40px; }
+.find-count { font-size: 13px; color: var(--text-2); }
+.find-file { display: flex; flex-direction: column; gap: 6px; }
+.find-file > header { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.find-hit { border: 0; background: var(--raised); border-radius: 14px; padding: 10px 14px; display: grid; grid-template-columns: 150px 1fr; gap: 12px; text-align: left; cursor: pointer; color: var(--text); box-shadow: var(--shadow); transition: transform .15s; }
+.find-hit:hover { transform: translateX(3px); }
+.find-where { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.find-where svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--muted); }
+.find-snip { font-family: var(--font-read, Georgia, serif); font-size: 14.5px; line-height: 1.55; }
+.find-snip mark { background: #ffe08a; border-radius: 3px; padding: 0 1px; color: inherit; }
+.find-tips { display: flex; flex-direction: column; gap: 10px; color: var(--text-2); font-size: 13.5px; max-width: 640px; }
+.find-tips p { display: flex; gap: 10px; margin: 0; }
+.find-tips svg { width: 17px; height: 17px; flex: none; color: var(--coral); }
+.find-inside { margin-right: auto; margin-left: 6px; }
