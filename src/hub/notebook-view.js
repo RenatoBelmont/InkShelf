@@ -1,4 +1,4 @@
-import { h, icon, toast, debounce, esc, fileUrl } from '../ui/ui.js';
+import { h, icon, toast, debounce, esc, fileUrl, confirm } from '../ui/ui.js';
 import { state } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
 import { HL_COLORS } from '../reader/reader-base.js';
@@ -8,7 +8,7 @@ import { displayTitle } from './books.js';
  * Highlights notebook: every highlight and note from every PDF and EPUB in one
  * place, grouped by book, searchable, and exportable to Markdown or Word.
  */
-const where = (hl) => (hl.page ? `Página ${hl.page}` : hl.label || 'Trecho');
+const where = (hl) => (hl.page ? `Página ${hl.page}` : hl.loc ? `Posição ${hl.loc[0]}` : hl.label || 'Trecho');
 const cfiKey = (c) => (String(c || '').match(/\d+/g) || []).map(Number);
 const cmpKeys = (a, b) => {
   for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? -1) !== (b[i] ?? -1)) return (a[i] ?? -1) - (b[i] ?? -1);
@@ -23,7 +23,8 @@ export async function renderNotebook(el, hub) {
   const raw = await window.shelf.ann.all();
   const books = raw
     .map((b) => {
-      const item = state.items.find((i) => i.id === b.id);
+      const item = state.items.find((i) => i.id === (b.kindle ? b.itemId : b.id));
+      if (b.kindle) return { ...b, item, title: item ? displayTitle(item) : b.title, author: b.author || item?.author || '', highlights: [...b.highlights].sort((x, y) => (x.loc?.[0] ?? x.page ?? 0) - (y.loc?.[0] ?? y.page ?? 0)) };
       return { ...b, item, title: item ? displayTitle(item) : b.path.split(/[\\/]/).pop(), author: item?.author || '', highlights: [...b.highlights].sort(inOrder) };
     })
     .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
@@ -53,16 +54,19 @@ export async function renderNotebook(el, hub) {
         'div.nb-body',
         {},
         showBook ? h('div.nb-from', {}, b.title) : null,
-        h('blockquote', { html: mark(hl.text || '', nb.q) }),
+        hl.text ? h('blockquote', { html: mark(hl.text, nb.q) }) : null,
         hl.note ? h('p.nb-note', {}, icon('MessageSquare'), h('span', { html: mark(hl.note, nb.q) })) : null,
         h(
           'div.nb-meta',
           {},
+          b.kindle ? h('span.nb-kindle', {}, 'Kindle') : null,
           h('span', {}, where(hl)),
           hl.created ? h('span', {}, new Date(hl.created).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })) : null,
           h('span.nb-spacer'),
           h('button.icon-btn.sm', { title: 'Copiar citação', onclick: () => copy(hl, b) }, icon('Copy')),
-          h('button.btn.sm.ghost', { onclick: () => actions.openHighlight(b.path, hl.id) }, icon('BookOpen'), 'Abrir no livro'),
+          b.kindle
+            ? h('button.icon-btn.sm', { title: 'Apagar este destaque do Kindle', onclick: () => window.shelf.kindle.update(b.id.slice(7), hl.id, null).then(() => renderNotebook(el, hub)) }, icon('Trash2'))
+            : h('button.btn.sm.ghost', { onclick: () => actions.openHighlight(b.path, hl.id) }, icon('BookOpen'), 'Abrir no livro'),
         ),
       ),
     );
@@ -74,7 +78,7 @@ export async function renderNotebook(el, hub) {
       ...HL_COLORS.map((c) => h('button.nb-color', { class: nb.color === c.c ? 'on' : '', title: c.name, style: { '--c': c.c }, onclick: () => ((nb.color = nb.color === c.c ? null : c.c), draw()) })),
     );
     if (!total) {
-      list.replaceChildren(h('div.sv-empty', {}, icon('Highlighter'), h('b', {}, 'Seu caderno está vazio'), h('p', {}, 'Nos leitores de PDF e EPUB, selecione um trecho e escolha uma cor para grifar. Os grifos e notas de todos os livros aparecem aqui.')));
+      list.replaceChildren(h('div.sv-empty', {}, icon('Highlighter'), h('b', {}, 'Seu caderno está vazio'), h('p', {}, 'Nos leitores de PDF e EPUB, selecione um trecho e escolha uma cor para grifar. Os grifos e notas de todos os livros aparecem aqui — e você pode importar os do Kindle.')));
       return;
     }
     if (!groups.length) {
@@ -96,8 +100,9 @@ export async function renderNotebook(el, hub) {
             'header.nb-book-head',
             {},
             h('div.nb-cover', {}, cover ? h('img', { src: fileUrl(cover) }) : icon('Book')),
-            h('div.nb-book-info', {}, h('h3', {}, b.title), h('small', {}, [b.author, `${b.highlights.length} ${b.highlights.length === 1 ? 'destaque' : 'destaques'}`].filter(Boolean).join(' · '))),
-            h('button.btn.sm.ghost', { onclick: () => actions.openPath(b.path) }, icon('BookOpen'), 'Abrir livro'),
+            h('div.nb-book-info', {}, h('h3', {}, b.title), h('small', {}, [b.kindle ? 'Kindle' : null, b.author, `${b.highlights.length} ${b.highlights.length === 1 ? 'destaque' : 'destaques'}`].filter(Boolean).join(' · '))),
+            b.kindle ? h('button.icon-btn.sm', { title: 'Remover os destaques do Kindle deste livro', onclick: () => removeKindleBook(b, () => renderNotebook(el, hub)) }, icon('Trash2')) : null,
+            b.path ? h('button.btn.sm.ghost', { onclick: () => actions.openPath(b.path) }, icon('BookOpen'), 'Abrir livro') : null,
           ),
           ...b.highlights.map((hl) => card(b, hl, false)),
         );
@@ -114,6 +119,7 @@ export async function renderNotebook(el, hub) {
       'div.sv-head',
       {},
       h('div', {}, h('h2', {}, 'Caderno de destaques'), h('p', {}, total ? `${total} ${total === 1 ? 'destaque' : 'destaques'} e ${notes} ${notes === 1 ? 'nota' : 'notas'} em ${books.length} ${books.length === 1 ? 'livro' : 'livros'}.` : 'Grifos e notas de todos os seus livros.')),
+      h('button.btn.ghost', { title: 'Importar os destaques do arquivo My Clippings.txt do Kindle', onclick: () => importKindle(() => renderNotebook(el, hub)) }, icon('TabletSmartphone'), 'Importar do Kindle'),
       h('button.btn.ghost', { disabled: !total, onclick: () => exportNotebook('md', filtered()) }, icon('FileCode2'), 'Markdown'),
       h('button.btn.coral', { disabled: !total, onclick: () => exportNotebook('docx', filtered()) }, icon('FileText'), 'Word'),
     ),
@@ -121,6 +127,32 @@ export async function renderNotebook(el, hub) {
     list,
   );
   draw();
+}
+
+async function importKindle(done) {
+  let file = null;
+  const found = await window.shelf.kindle.find();
+  if (found) {
+    const r = await confirm('Kindle conectado', `Encontrei os destaques do Kindle em ${found}. Importar deste arquivo?`, { ok: 'Importar', extra: 'Escolher outro arquivo…', cancel: 'Cancelar' });
+    if (r === 'cancel' || !r) return;
+    if (r === 'ok') file = found;
+  }
+  try {
+    const res = await window.shelf.kindle.import(file, HL_COLORS[0].c);
+    if (!res) return;
+    if (!res.total) toast('Não encontrei destaques neste arquivo. Ele deve ser o My Clippings.txt, na pasta documents do Kindle.', 'err', 6000);
+    else toast(res.added ? `${res.added} ${res.added === 1 ? 'destaque novo' : 'destaques novos'} de ${res.books} ${res.books === 1 ? 'livro' : 'livros'}` : 'Tudo já estava no caderno');
+    done();
+  } catch (e) {
+    toast('Não consegui ler o arquivo: ' + (e.message || e), 'err', 6000);
+  }
+}
+
+async function removeKindleBook(b, done) {
+  const r = await confirm('Remover destaques do Kindle?', `Os ${b.highlights.length} destaques de “${b.title}” saem do caderno. O arquivo do Kindle não é alterado, e dá para importar de novo depois.`, { ok: 'Remover', cancel: 'Cancelar', danger: true });
+  if (r !== 'ok' && r !== true) return;
+  await window.shelf.kindle.removeBook(b.id.slice(7));
+  done();
 }
 
 function mark(text, q) {

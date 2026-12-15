@@ -11,6 +11,7 @@ import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
 import { Voices } from './voices.mjs';
+import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
 import { Reminders } from './reminders.mjs';
 
@@ -529,6 +530,8 @@ async function docxPage(p) {
   });
 
   // every book's highlights, for the notebook
+  let kindleStore = null;
+  const kindle = () => (kindleStore ||= new Kindle(path.join(dataDir(), 'kindle.json'), library));
   ipcMain.handle('ann:all', async () => {
     const out = [];
     for (const it of Object.values(library.items)) {
@@ -538,8 +541,20 @@ async function docxPage(p) {
         if (a.highlights?.length) out.push({ id: it.id, path: it.path, highlights: a.highlights });
       } catch { /* no notes for this book */ }
     }
-    return out;
+    return out.concat(kindle().all());
   });
+  ipcMain.handle('kindle:find', () => kindle().find());
+  ipcMain.handle('kindle:import', async (_e, file, color) => {
+    let p = file;
+    if (!p) {
+      const r = await dialog.showOpenDialog(win, { title: 'Escolha o arquivo My Clippings.txt do Kindle', defaultPath: kindle().find() || undefined, filters: [{ name: 'Destaques do Kindle', extensions: ['txt'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      p = r.filePaths[0];
+    }
+    return kindle().import(await fs.promises.readFile(p, 'utf8'), color);
+  });
+  ipcMain.handle('kindle:update', (_e, key, hlId, patch) => kindle().update(key, hlId, patch));
+  ipcMain.handle('kindle:removeBook', (_e, key) => kindle().removeBook(key));
 
   // ---------- Fonts ----------
   ipcMain.handle('fonts:system', () => systemFonts());

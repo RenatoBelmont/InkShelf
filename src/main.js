@@ -35,6 +35,7 @@ function applyTheme() {
 function buildShell() {
   const app = document.getElementById('app');
   els.tabs = h('div.tabs');
+  els.tabs.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { els.tabs.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   els.views = h('div.views');
   const titlebar = h(
     'div.titlebar',
