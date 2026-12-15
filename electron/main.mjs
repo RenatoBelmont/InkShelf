@@ -11,6 +11,7 @@ import { Versions } from './versions.mjs';
 import { ReadingStats } from './stats.mjs';
 import { ContentIndex } from './content-index.mjs';
 import { Voices } from './voices.mjs';
+import { Sync } from './sync.mjs';
 import { Review } from './review.mjs';
 import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
@@ -40,6 +41,8 @@ let forceClose = false;
 let quitting = false; // closing for real (not to the tray)
 let tray = null;
 let reminders = null;
+let syncer = null;
+let syncedOnQuit = false;
 const startHidden = process.argv.includes('--hidden');
 const exportPages = new Map();
 const pendingFiles = [];
@@ -61,6 +64,7 @@ const DEFAULT_SETTINGS = {
   sort: 'recent',
   view: 'shelf',
   billReminders: true,
+  syncAuto: true,
   remindDays: 3,
   closeToTray: true,
 };
@@ -529,6 +533,7 @@ async function docxPage(p) {
   ipcMain.handle('ann:set', async (_e, filePath, data) => {
     await fs.promises.mkdir(annDir(), { recursive: true });
     await fs.promises.writeFile(path.join(annDir(), idFor(filePath) + '.json'), JSON.stringify(data));
+    ipcMain.emit('sync:touched');
     return true;
   });
 
@@ -564,6 +569,86 @@ async function docxPage(p) {
   });
   ipcMain.handle('kindle:update', (_e, key, hlId, patch) => kindle().update(key, hlId, patch));
   ipcMain.handle('kindle:removeBook', (_e, key) => kindle().removeBook(key));
+
+  // ---------- Backup & sync ----------
+  syncer = new Sync({
+    dataDir: dataDir(), library, settings, stats, review, kindle, idFor, appVersion: app.getVersion(),
+    onChanged: (c) => {
+      library.emit();
+      if (c.settings && win && !win.isDestroyed()) win.webContents.send('settings:changed', c.settings);
+      if (win && !win.isDestroyed()) win.webContents.send('sync:changed', c);
+    },
+  });
+  const syncStatus = () => {
+    const root = syncer.root();
+    let devices = [];
+    if (root) {
+      try {
+        devices = fs.readdirSync(path.join(root, 'devices')).filter((f) => f.endsWith('.json')).map((f) => {
+          try { const d = JSON.parse(fs.readFileSync(path.join(root, 'devices', f), 'utf8')).device; return { ...d, me: d.id === syncer.device().id }; } catch { return null; }
+        }).filter(Boolean);
+      } catch { /* not yet */ }
+    }
+    return { folder: settings.get('syncFolder') || null, auto: settings.get('syncAuto') !== false, lastSync: settings.get('lastSync') || 0, lastBackup: settings.get('lastBackup') || 0, backupDir: syncer.backupDir(), device: syncer.device(), devices, suggestions: Sync.suggestions() };
+  };
+  ipcMain.handle('sync:status', () => syncStatus());
+  ipcMain.handle('sync:chooseFolder', async () => {
+    const sug = Sync.suggestions()[0]?.path;
+    const r = await dialog.showOpenDialog(win, { title: 'Pasta para sincronizar (OneDrive, Google Drive, Dropbox…)', defaultPath: settings.get('syncFolder') || sug || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    settings.set('syncFolder', r.filePaths[0]);
+    return syncStatus();
+  });
+  ipcMain.handle('sync:setFolder', (_e, p) => {
+    settings.set('syncFolder', p || null);
+    return syncStatus();
+  });
+  ipcMain.handle('sync:run', async () => {
+    const r = await syncer.run();
+    if (r.ok && Date.now() - (settings.get('lastBackup') || 0) > 864e5) syncer.backup({ auto: true }).catch((e) => console.warn('backup', e));
+    return { ...r, status: syncStatus() };
+  });
+  ipcMain.handle('sync:backup', async () => ({ ...(await syncer.backup()), status: syncStatus() }));
+  ipcMain.handle('sync:backups', () => syncer.listBackups());
+  ipcMain.handle('sync:openBackups', () => {
+    fs.mkdirSync(syncer.backupDir(), { recursive: true });
+    return shell.openPath(syncer.backupDir());
+  });
+  ipcMain.handle('sync:restore', async (_e, file) => {
+    let f = file;
+    if (!f) {
+      const r = await dialog.showOpenDialog(win, { title: 'Escolha um backup do InkShelf', defaultPath: syncer.backupDir(), filters: [{ name: 'Backup do InkShelf', extensions: ['zip'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      f = r.filePaths[0];
+    }
+    const ok = await dialog.showMessageBox(win, { type: 'warning', message: 'Restaurar este backup?', detail: `As anotações, o progresso, as estatísticas e as configurações deste computador serão trocados pelos do backup (${path.basename(f)}). Antes, uma cópia do estado atual é guardada. O InkShelf reinicia em seguida.`, buttons: ['Cancelar', 'Restaurar'], cancelId: 0, defaultId: 1, noLink: true });
+    if (ok.response !== 1) return null;
+    library.store.flush?.();
+    await syncer.restore(f);
+    syncedOnQuit = true; // don't push the old state right before restarting
+    forceClose = true;
+    app.relaunch();
+    app.exit(0);
+    return { ok: true };
+  });
+  // sync a little after changes, and every 10 minutes
+  let syncTimer = null;
+  const autoSync = (delay) => {
+    clearTimeout(syncTimer);
+    if (!settings.get('syncFolder') || settings.get('syncAuto') === false) return;
+    syncTimer = setTimeout(async () => {
+      try {
+        const r = await syncer.run();
+        if (r.ok && Date.now() - (settings.get('lastBackup') || 0) > 864e5) await syncer.backup({ auto: true });
+      } catch (e) {
+        console.warn('sync', e);
+      }
+      autoSync(10 * 60_000);
+    }, delay);
+  };
+  library.onUpdate = () => autoSync(90_000);
+  ipcMain.on('sync:touched', () => autoSync(90_000));
+  autoSync(15_000);
 
   // ---------- Fonts ----------
   ipcMain.handle('fonts:system', () => systemFonts());
@@ -754,8 +839,14 @@ function quitApp() {
   } else app.quit();
 }
 
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
   quitting = true;
+  // one last sync so the other computers see today's reading
+  if (!syncedOnQuit && syncer && settings?.get('syncFolder') && settings.get('syncAuto') !== false) {
+    syncedOnQuit = true;
+    e.preventDefault();
+    Promise.race([syncer.run(), new Promise((r) => setTimeout(r, 6000))]).catch(() => {}).finally(() => app.quit());
+  }
 });
 
 app.on('window-all-closed', () => {

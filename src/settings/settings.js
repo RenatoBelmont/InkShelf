@@ -14,6 +14,69 @@ export class SettingsView {
     return 'Configurações';
   }
 
+  /** Backup and sync through a cloud folder. */
+  syncSection() {
+    const body = h('div.sync-body', {}, h('div.nb-loading', {}, h('div.spinner'), 'Carregando…'));
+    const ago = (t) => {
+      if (!t) return 'nunca';
+      const m = Math.round((Date.now() - t) / 60000);
+      if (m < 1) return 'agora há pouco';
+      if (m < 60) return `há ${m} min`;
+      const hh = Math.round(m / 60);
+      if (hh < 24) return `há ${hh} h`;
+      return new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    };
+    const draw = (st) => {
+      const folderRow = this.row(
+        'Pasta de sincronização',
+        st.folder ? st.folder : 'Escolha uma pasta do OneDrive, Google Drive ou Dropbox. Cada computador com o InkShelf apontando para ela recebe as anotações, o progresso, as estatísticas e as contas pagas dos outros.',
+        h('div.row', {},
+          st.folder ? h('button.btn.sm.ghost', { onclick: async () => draw(await window.shelf.sync.setFolder(null)) }, 'Desligar') : null,
+          h('button.btn.sm.raised', { onclick: async () => { const r = await window.shelf.sync.chooseFolder(); if (r) { draw(r); run(); } } }, icon('FolderSync'), st.folder ? 'Trocar…' : 'Escolher pasta…')),
+      );
+      const sugg = !st.folder && st.suggestions.length
+        ? h('div.sync-sugg', {}, h('small', {}, 'Encontrei no computador:'), st.suggestions.map((x) => h('button.chip-btn', { onclick: async () => { draw(await window.shelf.sync.setFolder(x.path)); run(); } }, icon('Cloud'), x.label, h('small', {}, x.path))))
+        : null;
+      const others = st.devices.filter((d) => !d.me);
+      body.replaceChildren(...[
+        folderRow,
+        sugg,
+        st.folder ? this.row('Sincronizar sozinho', 'Ao abrir, alguns minutos depois de cada mudança, a cada 10 minutos e ao sair.', this.toggle('syncAuto')) : null,
+        st.folder ? h('div.sync-state', {},
+          h('div', {}, icon('RefreshCw'), h('b', {}, 'Última sincronização: '), ago(st.lastSync)),
+          h('div', {}, icon('Laptop'), h('b', {}, 'Este computador: '), st.device.name, others.length ? ` · e mais ${others.length}: ${others.map((d) => `${d.name} (${ago(d.at)})`).join(', ')}` : ' · nenhum outro ainda'),
+        ) : null,
+        h('div.row.sync-actions', {},
+          st.folder ? h('button.btn.sm.coral', { onclick: (e) => run(e.currentTarget) }, icon('RefreshCw'), 'Sincronizar agora') : null,
+          h('button.btn.sm.raised', { onclick: async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            try {
+              const r = await window.shelf.sync.backup();
+              toast('Backup salvo');
+              draw(r.status);
+            } catch (err) { toast('Não consegui fazer o backup: ' + (err.message || err), 'err'); b.disabled = false; }
+          } }, icon('Archive'), 'Fazer backup agora'),
+          h('button.btn.sm.ghost', { onclick: () => window.shelf.sync.restore() }, icon('ArchiveRestore'), 'Restaurar backup…'),
+          h('button.btn.sm.ghost', { onclick: () => window.shelf.sync.openBackups() }, icon('FolderOpen'), 'Ver backups'),
+        ),
+        h('p.sync-note', {}, `Último backup: ${ago(st.lastBackup)}. Um backup automático é feito por dia${st.folder ? ', na pasta sincronizada' : ''}; os 10 mais recentes ficam guardados. Os livros e documentos em si não são copiados: só as suas anotações, o progresso e os dados do InkShelf.`),
+      ].filter(Boolean));
+    };
+    const run = async (btn) => {
+      if (btn) btn.disabled = true;
+      const r = await window.shelf.sync.run();
+      if (btn) btn.disabled = false;
+      if (!r.ok) return toast(r.error || 'Não consegui sincronizar', 'err', 5000);
+      const c = r.changed;
+      const n = (c.highlights || 0) + (c.items || 0);
+      toast(n ? `Sincronizado: ${n} ${n === 1 ? 'mudança recebida' : 'mudanças recebidas'}` : 'Sincronizado');
+      draw(r.status);
+    };
+    window.shelf.sync.status().then(draw);
+    return this.section('Backup e sincronização', 'Leve anotações, progresso, estatísticas e contas pagas para outro computador, e guarde cópias de segurança.', 'CloudUpload', 'var(--purple, #8a7cc4)', body);
+  }
+
   section(title, sub, ico, color, ...children) {
     return h('section.set-card', {}, h('div.set-head', {}, h('span.set-ico', { style: { background: color } }, icon(ico)), h('div', {}, h('h3', {}, title), h('p', {}, sub))), ...children);
   }
@@ -128,6 +191,7 @@ export class SettingsView {
         })(), h('i'))),
         h('div.row', { style: { justifyContent: 'flex-start', marginTop: '6px' } }, h('button.btn.sm.raised', { onclick: async () => { const n = await window.shelf.app.checkReminders(); toast(n ? `${n} ${n === 1 ? 'aviso enviado' : 'avisos enviados'}` : 'Nenhuma conta vencendo agora'); } }, icon('BellRing'), 'Testar aviso agora')),
       ),
+      this.syncSection(),
       this.section(
         'Leitor',
         'Como PDFs e EPUBs abrem.',

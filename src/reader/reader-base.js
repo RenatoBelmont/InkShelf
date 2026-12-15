@@ -533,6 +533,7 @@ export class ReaderBase {
     const v = await prompt('Nota do grifo', { label: `“${(hl.text || '').slice(0, 90)}${hl.text?.length > 90 ? '…' : ''}”`, value: hl.note || '', placeholder: 'Escreva sua nota…', ok: 'Salvar', icon: 'MessageSquare' });
     if (v == null) return;
     hl.note = v.trim();
+    hl.updated = Date.now();
     this.saveAnn();
     this.onAnnotationsChanged();
   }
@@ -545,6 +546,7 @@ export class ReaderBase {
 
   recolor(hl, color) {
     hl.color = color;
+    hl.updated = Date.now();
     this.saveAnn();
     this.onAnnotationsChanged();
   }

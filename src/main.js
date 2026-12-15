@@ -442,6 +442,15 @@ async function boot() {
     state.folders = l.folders;
     emit('library');
   });
+  // settings merged in from another computer (sync)
+  window.shelf.settings.onChanged?.((patch) => {
+    Object.assign(state.settings, patch);
+    emit('settings', state.settings, patch);
+  });
+  window.shelf.sync?.onChanged((c) => {
+    const n = (c.highlights || 0) + (c.items || 0);
+    if (n || c.kindle || c.review) toast('Sincronizado com outro computador');
+  });
   window.shelf.app.onOpenFiles((files) => files.forEach((f) => actions.openPath(f)));
   window.shelf.app.onRequestClose(onRequestClose);
   window.shelf.app.onNavigate?.((page) => showHubFilter(page));

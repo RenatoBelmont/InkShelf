@@ -80,7 +80,7 @@ async function deleteShelf(s, onDeleted) {
   const n = state.items.filter((i) => inShelf(i, s.id)).length;
   const r = await confirm('Excluir estante?', `A estante “${s.name}” deixa de existir${n ? `; os ${n} itens dela continuam na biblioteca` : ''}. Nenhum arquivo é apagado.`, { ok: 'Excluir', danger: true });
   if (r !== 'ok') return;
-  setSetting({ shelves: shelves().filter((x) => x.id !== s.id) });
+  setSetting({ shelves: shelves().filter((x) => x.id !== s.id), removedShelves: [...(state.settings.removedShelves || []), s.id] });
   for (const it of state.items.filter((i) => inShelf(i, s.id))) await window.shelf.library.update(it.id, { shelves: it.shelves.filter((x) => x !== s.id) });
   onDeleted?.();
 }

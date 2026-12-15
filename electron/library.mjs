@@ -232,6 +232,9 @@ export class Library {
     const it = this.items[id];
     if (!it) return null;
     Object.assign(it, patch);
+    // what the user changes by hand wins over older changes from another computer
+    if (['favorite', 'tags', 'shelves', 'paid', 'kindManual', 'title', 'author'].some((k) => k in patch)) it.touchedAt = Date.now();
+    this.onUpdate?.(id, patch);
     this.store.save();
     this.emit();
     return it;

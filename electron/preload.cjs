@@ -10,7 +10,7 @@ const on = (ch) => (cb) => {
 contextBridge.exposeInMainWorld('shelf', {
   platform: process.platform,
   debug: { log: (s) => ipcRenderer.send('debug:log', String(s)), open: invoke('debug:open') },
-  settings: { get: invoke('settings:get'), set: invoke('settings:set') },
+  settings: { get: invoke('settings:get'), set: invoke('settings:set'), onChanged: on('settings:changed') },
   theme: { systemDark: invoke('theme:systemDark'), onSystemChange: on('theme:system-changed') },
   win: { overlay: invoke('win:overlay'), fullscreen: invoke('win:fullscreen'), onFullscreen: on('win:fullscreen-changed') },
   library: {
@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('shelf', {
   dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
   ann: { get: invoke('ann:get'), set: invoke('ann:set'), all: invoke('ann:all') },
   search: { prepare: invoke('search:prepare'), storePdf: invoke('search:storePdf'), query: invoke('search:query'), onProgress: on('search:progress') },
+  sync: { status: invoke('sync:status'), chooseFolder: invoke('sync:chooseFolder'), setFolder: invoke('sync:setFolder'), run: invoke('sync:run'), backup: invoke('sync:backup'), backups: invoke('sync:backups'), openBackups: invoke('sync:openBackups'), restore: invoke('sync:restore'), onChanged: on('sync:changed') },
   review: { state: invoke('review:state'), grade: invoke('review:grade'), suspend: invoke('review:suspend'), newPerDay: invoke('review:newPerDay') },
   kindle: { find: invoke('kindle:find'), import: invoke('kindle:import'), update: invoke('kindle:update'), removeBook: invoke('kindle:removeBook') },
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
