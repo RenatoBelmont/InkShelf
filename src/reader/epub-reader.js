@@ -252,6 +252,14 @@ export class EpubReader extends ReaderBase {
     this.updateProgress(frac, label, this.locationsReady || loc.atEnd ? Math.round(frac * 100) + '%' : '…', big);
     this.slider.disabled = !this.locationsReady;
     this.ann.position = start.cfi;
+    if (this.locationsReady) {
+      // a "page" is one of the book's locations (about 1400 characters)
+      const a = this.book.locations.locationFromCfi(start.cfi);
+      const b = this.book.locations.locationFromCfi(loc.end?.cfi || start.cfi);
+      const list = [];
+      for (let i = a; i <= Math.max(a, b) && i - a < 12; i++) list.push(i);
+      this.tracker?.pages(list);
+    }
     this.saveProgress({ progress: frac, position: start.cfi, lastOpened: Date.now() });
   }
 
@@ -625,6 +633,7 @@ export class EpubReader extends ReaderBase {
 
   destroy() {
     this.tts.stop();
+    this.tracker?.stop();
     this.ro?.disconnect();
     this.saveAnn.flush?.();
     try {

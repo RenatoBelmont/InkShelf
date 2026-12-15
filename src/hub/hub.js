@@ -4,6 +4,13 @@ import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
 
+// full-page views inside the shelf (rail buttons), loaded on demand
+const PAGES = {
+  stats: () => import('./stats-view.js').then((m) => m.renderStats),
+  notebook: () => import('./notebook-view.js').then((m) => m.renderNotebook),
+  find: () => import('./find-view.js').then((m) => m.renderFind),
+};
+
 const CHIPS = [
   { id: 'all', label: 'Todos', color: '#e8505b', glyph: GLYPHS.all },
   { id: 'reading', label: 'Lendo', color: '#f2763a', glyph: GLYPHS.reading },
@@ -28,6 +35,7 @@ export class Hub {
     on('library', () => this.render());
     on('hub:filter', (f) => {
       this.filter = f;
+      this.pageShown = null; // opening a page again refreshes it
       this.render();
     });
   }
@@ -39,6 +47,7 @@ export class Hub {
       'input',
       debounce(() => {
         this.query = this.search.value.trim().toLowerCase();
+        if (PAGES[this.filter]) this.filter = 'all';
         this.render();
       }, 120),
     );
@@ -54,7 +63,8 @@ export class Hub {
     this.continueEl = h('section.hub-section.continue');
     this.bannerEl = h('section.banner');
     this.shelfEl = h('section.hub-section.shelf');
-    this.main.append(top, this.chipsEl, this.continueEl, this.bannerEl, this.shelfEl);
+    this.pageEl = h('section.hub-page');
+    this.main.append(top, this.chipsEl, this.continueEl, this.bannerEl, this.shelfEl, this.pageEl);
     this.root.append(this.main, this.side);
     this.root.addEventListener('keydown', (e) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') {
@@ -106,7 +116,25 @@ export class Hub {
     return items;
   }
 
+  setFilter(f) {
+    this.filter = f;
+    this.render();
+  }
+
   render() {
+    const page = PAGES[this.filter];
+    this.root.classList.toggle('paged', !!page);
+    if (page) {
+      const f = this.filter;
+      // a library refresh while a page is open only redraws it when it asks to
+      if (this.pageShown !== f || this.pageWantsLibrary) {
+        this.pageShown = f;
+        page().then((render) => this.filter === f && render(this.pageEl, this));
+      }
+      this.renderSide();
+      return;
+    }
+    this.pageShown = null;
     const all = this.visibleItems();
     enqueueCovers(all);
     this.renderChips(all);

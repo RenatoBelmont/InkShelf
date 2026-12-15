@@ -1,4 +1,5 @@
 import { ReadAloud } from './tts.js';
+import { ReadingTracker } from './tracker.js';
 import { h, icon, showMenu, popover, closeMenu, prompt, toast, debounce, fileUrl, esc, modal } from '../ui/ui.js';
 import { state, setSetting } from '../lib/state.js';
 import { displayTitle, TYPE_LABEL } from '../hub/books.js';
@@ -133,6 +134,7 @@ export class ReaderBase {
       h('div.r-right', {}, h('div.r-meta', {}, this.pageLabel, this.pctLabel), sideBtn('toc', 'ListTree', 'Sumário'), sideBtn('notes', 'NotebookPen', 'Notas e grifos'), sideBtn('marks', 'Bookmark', 'Marcadores'), h('button.r-btn', { title: 'Tela cheia (F11)', onclick: () => this.fullscreen() }, icon('Maximize2'))),
     );
     r.append(top, body, bottom);
+    this.tracker = new ReadingTracker(this);
     this.setTool(state.settings.readerTool === 'select' ? 'select' : 'hand');
     this.onActivate();
     this.renderSideTabs();
@@ -628,6 +630,7 @@ export class ReaderBase {
     this.pctLabel.textContent = pctText ?? Math.round(fraction * 100) + '%';
     this.pageBig.firstChild.textContent = big ?? String(label).split(/[\s/–]/)[0];
     this.updateBookmarkBtn();
+    this.tracker?.progress(fraction);
   }
 
   isDirty() {

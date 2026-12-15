@@ -8,6 +8,7 @@ import { Library, SUPPORTED, idFor } from './library.mjs';
 import { JsonStore } from './store.mjs';
 import { systemFonts, GoogleFonts } from './fonts.mjs';
 import { Versions } from './versions.mjs';
+import { ReadingStats } from './stats.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -397,6 +398,15 @@ async function docxPage(p) {
     await versions().move(from, to);
     return to;
   });
+
+  // ---------- Reading log ----------
+  let statsStore = null;
+  const stats = () => (statsStore ||= new ReadingStats(dataDir()));
+  ipcMain.handle('stats:get', () => stats().get());
+  ipcMain.handle('stats:log', (_e, entry) => stats().log(entry));
+  ipcMain.handle('stats:finish', (_e, id, info) => stats().finish(id, info));
+  ipcMain.handle('stats:goal', (_e, goal) => stats().setGoal(goal));
+  app.on('will-quit', () => statsStore?.flush());
 
   // ---------- Version history ----------
   let versionsStore = null;

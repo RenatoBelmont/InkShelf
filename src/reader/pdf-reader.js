@@ -440,6 +440,7 @@ export class PdfReader extends ReaderBase {
     const readTo = this.mode === 'spread' ? Math.max(...this.spreadOf(p)) : p;
     this.saveProgress({ progress: Math.min(1, readTo / this.n), position: p, lastOpened: Date.now() });
     this.ann.position = p;
+    this.tracker?.pages(this.mode === 'spread' ? this.spreadOf(p).filter(Boolean) : [p]);
   }
   next() {
     if (this.mode === 'flip') return this.flip?.flipNext();
@@ -764,6 +765,7 @@ export class PdfReader extends ReaderBase {
 
   destroy() {
     this.tts.stop();
+    this.tracker?.stop();
     this.ro?.disconnect();
     this.teardownMode();
     this.saveAnn.flush?.();
