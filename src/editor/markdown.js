@@ -106,6 +106,15 @@ function makeTurndown(docPath) {
     filter: (n) => n.nodeName === 'DIV' && n.hasAttribute('data-toc'),
     replacement: (_c, node) => `\n\n<div data-toc data-title="${(node.getAttribute('data-title') ?? 'Sumário').replace(/"/g, '&quot;')}" data-depth="${node.getAttribute('data-depth') || 3}"></div>\n\n`,
   });
+  // citations and the reference list stay as raw HTML, so they reopen as they were
+  td.addRule('citation', {
+    filter: (n) => n.nodeName === 'SPAN' && n.hasAttribute('data-cite'),
+    replacement: (_c, node) => node.outerHTML,
+  });
+  td.addRule('bibliography', {
+    filter: (n) => n.nodeName === 'DIV' && n.hasAttribute('data-bibliography'),
+    replacement: (_c, node) => `\n\n${node.outerHTML.replace(/\n/g, ' ')}\n\n`,
+  });
   td.addRule('emptyParagraph', {
     filter: (n) => n.nodeName === 'P' && !n.textContent.trim() && !n.querySelector('img'),
     replacement: () => '\n\n',

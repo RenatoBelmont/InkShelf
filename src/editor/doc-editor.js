@@ -28,6 +28,7 @@ import { StoryMode } from './story.js';
 import { shapeDialog, chartDialog, graphicAttrs, svgToPng } from './graphics.js';
 import { staticSvgSrc } from './chart-kit.js';
 import { Toc, tocEntries, refreshTocs, tocToHtml, TOC_CSS, docxToc } from './toc.js';
+import { Citation, Bibliography, citationDialog, refreshBibliography, BIB_CSS } from './citations.js';
 import { Footnote, footnoteDialog, collectNotes, renderNotesList, endnotesHtml, ENDNOTES_CSS, docxFootnotes } from './footnotes.js';
 import { PageView, PageBreak, ColumnBreak, defaultPage, pageSetupDialog, pageCss, docxOptions, htmlForPrint, metrics as pageMetrics, SHEET_GAP } from './page.js';
 
@@ -162,6 +163,8 @@ export class DocEditor {
         PageBreak,
         ColumnBreak,
         Footnote.configure({ onEdit: (pos) => this.editFootnote(pos) }),
+        Citation.configure({ onEdit: (pos) => this.editCitation(pos) }),
+        Bibliography,
         Toc.configure({ pageOf: (dom) => this.pageOf(dom), onEdit: (pos) => this.editToc(pos) }),
         TableKit.configure({ table: { resizable: true } }),
         TaskList,
@@ -579,6 +582,8 @@ export class DocEditor {
       { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
       { label: 'Sumário', icon: 'ListTree', onClick: () => this.insertBreak('toc') },
       { label: 'Nota de rodapé', icon: 'MessageSquareQuote', hint: 'Ctrl+Alt+F', onClick: () => this.insertFootnote() },
+      { label: 'Citação de obra (ABNT)…', icon: 'BookMarked', onClick: () => this.insertCitation() },
+      { label: 'Referências bibliográficas', icon: 'Library', onClick: () => this.insertBibliography() },
       { label: 'Quebra de página', icon: 'SeparatorHorizontal', hint: 'Ctrl+Enter', onClick: () => this.insertBreak('pageBreak') },
       { label: 'Quebra de coluna', icon: 'Columns2', onClick: () => this.insertBreak('columnBreak') },
       { label: 'Cabeçalho e rodapé…', icon: 'PanelTop', onClick: () => this.pageDialog('header') },
@@ -1085,6 +1090,7 @@ export class DocEditor {
   refreshNotes() {
     if (!this.editor || !this.notesEl) return;
     refreshTocs(this.editor);
+    refreshBibliography(this.editor);
     renderNotesList(this.notesEl, collectNotes(this.editor.state.doc), (pos) => {
       this.editor.chain().focus().setNodeSelection(pos).run();
       this.editor.view.nodeDOM(pos)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -1097,6 +1103,46 @@ export class DocEditor {
     if (!text) return this.editor.commands.focus();
     this.editor.chain().focus().insertContentAt(at, { type: 'footnote', attrs: { text } }).setTextSelection(at + 1).run();
     this.refreshNotes();
+  }
+  async insertCitation() {
+    const at = this.editor.state.selection.to;
+    const r = await citationDialog(this.editor);
+    if (!r || r === 'remove') return this.editor.commands.focus();
+    this.editor.chain().focus().insertContentAt(at, { type: 'citation', attrs: r }).setTextSelection(at + 1).run();
+    this.refreshNotes();
+    let has = false;
+    let cites = 0;
+    this.editor.state.doc.descendants((n) => (n.type.name === 'bibliography' && (has = true), n.type.name === 'citation' && cites++, true));
+    if (!has && cites === 1) toast('Citação inserida. Para listar as obras no fim, use Inserir › Referências bibliográficas.', 'info', 5000);
+  }
+  async editCitation(pos) {
+    const node = this.editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== 'citation') return;
+    const r = await citationDialog(this.editor, node.attrs);
+    if (!r) return this.editor.commands.focus();
+    const tr = this.editor.state.tr;
+    if (r === 'remove') tr.delete(pos, pos + node.nodeSize);
+    else tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...r });
+    this.editor.view.dispatch(tr);
+    this.editor.commands.focus();
+    this.refreshNotes();
+  }
+  insertBibliography() {
+    const { doc } = this.editor.state;
+    let found = -1;
+    doc.descendants((n, pos) => (n.type.name === 'bibliography' && found < 0 && (found = pos), found < 0));
+    if (found >= 0) {
+      this.editor.chain().focus().setNodeSelection(found).run();
+      this.editor.view.nodeDOM(found)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      return toast('O documento já tem a lista de referências.', 'info');
+    }
+    // at the end of the document, as ABNT asks, after a page break
+    const end = doc.content.size;
+    this.editor.chain().focus().insertContentAt(end, [{ type: 'pageBreak' }, { type: 'bibliography' }]).run();
+    this.refreshNotes();
+    let pos = -1;
+    this.editor.state.doc.descendants((n, p) => (n.type.name === 'bibliography' && (pos = p), true));
+    if (pos >= 0) this.editor.view.nodeDOM(pos)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }
   async editFootnote(pos) {
     const node = this.editor.state.doc.nodeAt(pos);
@@ -1604,7 +1650,7 @@ export class DocEditor {
       .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}`
       : '';
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
-      body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}
+      body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}${BIB_CSS}
       .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
       h1,h2,h3,h4{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:2.1em}h2{font-size:1.6em}h3{font-size:1.3em}
       p{margin:0 0 .8em}img{max-width:100%;height:auto;border-radius:6px}
