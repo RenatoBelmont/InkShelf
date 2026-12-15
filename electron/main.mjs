@@ -284,7 +284,67 @@ function registerIpc() {
   ipcMain.handle('library:idFor', (_e, p) => idFor(p));
 
   /** Orientation, paper, margins and columns of a .docx (only when they differ from a plain page). */
-  async function docxPage(p) {
+  const xmlEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Text columns into the last section's properties (schema order matters). */
+function docxColumns(xml, columns) {
+  const cols = `<w:cols w:num="${columns.num}" w:space="${columns.space}"/>`;
+  const last = xml.lastIndexOf('<w:sectPr');
+  if (last < 0) return xml;
+  const end = xml.indexOf('</w:sectPr>', last);
+  let sect = xml.slice(last, end);
+  if (/<w:cols\b[^>]*\/>/.test(sect)) sect = sect.replace(/<w:cols\b[^>]*\/>/, cols);
+  else {
+    const after = /<w:(formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)\b/.exec(sect);
+    sect = after ? sect.slice(0, after.index) + cols + sect.slice(after.index) : sect + cols;
+  }
+  return xml.slice(0, last) + sect + xml.slice(end);
+}
+
+/** Real Word footnotes: the renderer marks each one with a ⟦FNn⟧ token. */
+async function docxFootnotes(zip, xml, notes) {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const sep = (id, kind) => `<w:footnote w:type="${kind}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${kind}/></w:r></w:p></w:footnote>`;
+  const body = notes
+    .map((t, i) => `<w:footnote w:id="${i + 1}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:vertAlign w:val="superscript"/><w:sz w:val="18"/></w:rPr><w:footnoteRef/></w:r><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve"> ${xmlEsc(t)}</w:t></w:r></w:p></w:footnote>`)
+    .join('');
+  zip.file('word/footnotes.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes ${W}>${sep(-1, 'separator')}${sep(0, 'continuationSeparator')}${body}</w:footnotes>`);
+  const relsPath = 'word/_rels/document.xml.rels';
+  let rels = await zip.file(relsPath).async('string');
+  if (!rels.includes('footnotes.xml')) rels = rels.replace('</Relationships>', '<Relationship Id="rIdInkFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>');
+  zip.file(relsPath, rels);
+  let types = await zip.file('[Content_Types].xml').async('string');
+  if (!types.includes('/word/footnotes.xml')) types = types.replace('</Types>', '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>');
+  zip.file('[Content_Types].xml', types);
+  // the token sits alone in a superscript run: swap the whole run for the reference
+  return xml.replace(/<w:r\b(?:(?!<w:r\b)[\s\S])*?⟦FN(\d+)⟧[\s\S]*?<\/w:r>/g, (_m, k) => `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${k}"/></w:r>`);
+}
+
+/** Word table of contents: a TOC field that Word fills in (and updates) on opening. */
+async function docxToc(zip, xml, toc) {
+  const entries = (toc.entries || [])
+    .map((e) => `<w:p><w:pPr><w:ind w:left="${(e.level - 1) * 360}"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs></w:pPr><w:r><w:t xml:space="preserve">${xmlEsc(e.text)}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>${e.page ?? ''}</w:t></w:r></w:p>`)
+    .join('');
+  const title = toc.title ? `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>${xmlEsc(toc.title)}</w:t></w:r></w:p>` : '';
+  const field =
+    title +
+    `<w:p><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-${toc.depth || 3}" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>` +
+    entries +
+    '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+  xml = xml.replace(/<w:p\b(?:(?!<w:p\b)[\s\S])*?⟦TOC⟧[\s\S]*?<\/w:p>/, field);
+  // ask Word to refresh fields on opening, so page numbers are right
+  let settings = await zip.file('word/settings.xml').async('string');
+  if (!settings.includes('w:updateFields')) {
+    // schema order: updateFields comes before these settings
+    const m = /<w:(hdrShapeDefaults|footnotePr|endnotePr|compat|docVars|rsids|mathPr|attachedSchema|themeFontLang|clrSchemeMapping|doNotIncludeSubdocsInStats|doNotAutoCompressPictures|forceUpgrade|captions|readModeInkLockDown|smartTagType|schemaLibrary|shapeDefaults|doNotEmbedSmartTags|decimalSymbol|listSeparator)\b/.exec(settings);
+    const at = m ? m.index : settings.lastIndexOf('</w:settings>');
+    settings = settings.slice(0, at) + '<w:updateFields w:val="true"/>' + settings.slice(at);
+  }
+  zip.file('word/settings.xml', settings);
+  return xml;
+}
+
+async function docxPage(p) {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(await fs.promises.readFile(p));
     const xml = await zip.file('word/document.xml')?.async('string');
@@ -451,7 +511,7 @@ function registerIpc() {
       exportPages.delete(token);
     }
   });
-  ipcMain.handle('export:docx', async (_e, html, outPath, title, page = null) => {
+  ipcMain.handle('export:docx', async (_e, html, outPath, title, page = null, extras = {}) => {
     const mod = await import('@turbodocx/html-to-docx');
     const HTMLtoDOCX = mod.default || mod;
     const { headerHTML, footerHTML, columns, ...layout } = page || {};
@@ -469,26 +529,16 @@ function registerIpc() {
       },
       footerHTML || null,
     );
-    // text columns: the converter has no option for them, so they go into the section properties
-    if (columns) {
+    // what the converter cannot write goes straight into the package
+    if (columns || extras.footnotes?.length || extras.toc) {
       const JSZip = (await import('jszip')).default;
       const zip = await JSZip.loadAsync(Buffer.from(buf));
       let xml = await zip.file('word/document.xml').async('string');
-      const cols = `<w:cols w:num="${columns.num}" w:space="${columns.space}"/>`;
-      const last = xml.lastIndexOf('<w:sectPr');
-      if (last >= 0) {
-        const end = xml.indexOf('</w:sectPr>', last);
-        let sect = xml.slice(last, end);
-        if (/<w:cols\b[^>]*\/>/.test(sect)) sect = sect.replace(/<w:cols\b[^>]*\/>/, cols);
-        else {
-          // schema order: <w:cols> comes before these section children
-          const after = /<w:(formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)\b/.exec(sect);
-          sect = after ? sect.slice(0, after.index) + cols + sect.slice(after.index) : sect + cols;
-        }
-        xml = xml.slice(0, last) + sect + xml.slice(end);
-        zip.file('word/document.xml', xml);
-        buf = await zip.generateAsync({ type: 'nodebuffer' });
-      }
+      if (columns) xml = docxColumns(xml, columns);
+      if (extras.footnotes?.length) xml = await docxFootnotes(zip, xml, extras.footnotes);
+      if (extras.toc) xml = await docxToc(zip, xml, extras.toc);
+      zip.file('word/document.xml', xml);
+      buf = await zip.generateAsync({ type: 'nodebuffer' });
     }
     await fs.promises.writeFile(outPath, Buffer.from(buf));
     return true;

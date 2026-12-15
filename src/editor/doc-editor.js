@@ -26,7 +26,9 @@ import { fontPicker, cssFamily, EMBEDDED } from './fonts.js';
 import { StoryMode } from './story.js';
 import { shapeDialog, chartDialog, graphicAttrs, svgToPng } from './graphics.js';
 import { staticSvgSrc } from './chart-kit.js';
-import { PageView, PageBreak, ColumnBreak, defaultPage, pageSetupDialog, pageCss, docxOptions, htmlForPrint, metrics as pageMetrics } from './page.js';
+import { Toc, tocEntries, refreshTocs, tocToHtml, TOC_CSS, docxToc } from './toc.js';
+import { Footnote, footnoteDialog, collectNotes, renderNotesList, endnotesHtml, ENDNOTES_CSS, docxFootnotes } from './footnotes.js';
+import { PageView, PageBreak, ColumnBreak, defaultPage, pageSetupDialog, pageCss, docxOptions, htmlForPrint, metrics as pageMetrics, SHEET_GAP } from './page.js';
 
 const lowlight = createLowlight(common);
 
@@ -132,7 +134,8 @@ export class DocEditor {
     r.append(h('div.ed-top', {}, this.toolbar, this.tableBar, this.findBar), this.body, this.status);
 
     const editorEl = h('div.ed-content');
-    this.paper.append(editorEl);
+    this.notesEl = h('aside.ed-notes', { hidden: true });
+    this.paper.append(editorEl, this.notesEl);
     this.editor = new Editor({
       element: editorEl,
       content: html,
@@ -148,6 +151,8 @@ export class DocEditor {
         ImageBox.configure({ allowBase64: true, onEditGraphic: (node, pos) => this.editGraphic(node, pos) }),
         PageBreak,
         ColumnBreak,
+        Footnote.configure({ onEdit: (pos) => this.editFootnote(pos) }),
+        Toc.configure({ pageOf: (dom) => this.pageOf(dom), onEdit: (pos) => this.editToc(pos) }),
         TableKit.configure({ table: { resizable: true } }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -208,6 +213,7 @@ export class DocEditor {
     this.buildFindBar();
     this.renderStatus();
     this.refreshOutline();
+    this.refreshNotes();
     this.unsub = onState('settings', (_s, patch) => {
       if ('theme' in patch) this.cm?.dispatch({});
       if ('editorFont' in patch || 'editorFontSize' in patch || 'editorWidth' in patch) this.applyAppearance();
@@ -271,6 +277,7 @@ export class DocEditor {
     this.reading.style.setProperty('--doc-size', this.baseSize() + 'px');
     this.pageView?.apply(this.page());
     this.refreshToolbarSoon?.();
+    this.refreshNotesSoon?.();
   }
 
   // ---------------- page layout ----------------
@@ -560,6 +567,8 @@ export class DocEditor {
       { label: 'Gráfico…', icon: 'ChartColumn', onClick: () => this.insertGraphic('chart') },
       { sep: true },
       { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
+      { label: 'Sumário', icon: 'ListTree', onClick: () => this.insertBreak('toc') },
+      { label: 'Nota de rodapé', icon: 'MessageSquareQuote', hint: 'Ctrl+Alt+F', onClick: () => this.insertFootnote() },
       { label: 'Quebra de página', icon: 'SeparatorHorizontal', hint: 'Ctrl+Enter', onClick: () => this.insertBreak('pageBreak') },
       { label: 'Quebra de coluna', icon: 'Columns2', onClick: () => this.insertBreak('columnBreak') },
       { label: 'Cabeçalho e rodapé…', icon: 'PanelTop', onClick: () => this.pageDialog('header') },
@@ -941,6 +950,7 @@ export class DocEditor {
       this.editor.commands.setContent(html, { emitUpdate: false });
       this.sourceOriginal = text;
       this.refreshOutline();
+      this.refreshNotes();
     }
     this.cm.destroy();
     this.cm = null;
@@ -948,7 +958,7 @@ export class DocEditor {
   }
 
   showReading() {
-    const content = h('article.read-content.ed-prose', { html: this.exportHtml() });
+    const content = h('article.read-content.ed-prose', { html: endnotesHtml(tocToHtml(this.exportHtml())) });
     content.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
     content.querySelectorAll('input').forEach((n) => (n.disabled = true));
     const pageLabel = h('span.read-page');
@@ -1010,6 +1020,59 @@ export class DocEditor {
     if (this.suppress) return;
     this.markDirty();
     this.refreshOutlineSoon();
+    this.refreshNotesSoon();
+  }
+
+  // ---------------- footnotes ----------------
+  /** Page (1, 2…) an element of the text falls on, in the paged view; null without a page layout. */
+  pageOf(dom) {
+    const p = this.page();
+    if (!p || !dom?.getBoundingClientRect || this.mode !== 'visual') return null;
+    const m = pageMetrics(p);
+    const top = dom.getBoundingClientRect().top - this.paper.getBoundingClientRect().top;
+    return Math.max(1, Math.floor(top / (m.h + SHEET_GAP)) + 1);
+  }
+  /** Page numbers of the headings for exports (same order as in the HTML); null when unknown. */
+  headingPages() {
+    if (this.story || !this.page()) return null;
+    return tocEntries(this.editor, 4, (d) => this.pageOf(d)).map((e) => e.page);
+  }
+  async editToc(pos) {
+    const node = this.editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== 'toc') return;
+    const title = h('input.input', { value: node.attrs.title, placeholder: 'Sem título' });
+    const depth = h('select.select', { style: { width: '100%', height: '40px' } }, [[1, 'Só Título 1'], [2, 'Títulos 1 e 2'], [3, 'Títulos 1 a 3'], [4, 'Títulos 1 a 4']].map(([v, l]) => h('option', { value: v, selected: node.attrs.depth === v }, l)));
+    const r = await modal({ title: 'Sumário', icon: 'ListTree', body: h('div', { style: { display: 'grid', gap: '12px', minWidth: '340px' } }, h('div.field', {}, h('label', {}, 'Título'), title), h('div.field', {}, h('label', {}, 'Mostrar'), depth)), actions: [{ label: 'Cancelar', value: null }, { label: 'Salvar', value: 'ok', primary: true }] });
+    if (r !== 'ok') return;
+    this.editor.view.dispatch(this.editor.state.tr.setNodeMarkup(pos, undefined, { title: title.value.trim(), depth: Number(depth.value) }));
+  }
+  refreshNotes() {
+    if (!this.editor || !this.notesEl) return;
+    refreshTocs(this.editor);
+    renderNotesList(this.notesEl, collectNotes(this.editor.state.doc), (pos) => {
+      this.editor.chain().focus().setNodeSelection(pos).run();
+      this.editor.view.nodeDOM(pos)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    });
+  }
+  refreshNotesSoon = debounce(() => this.refreshNotes(), 250);
+  async insertFootnote() {
+    const at = this.editor.state.selection.to;
+    const text = await footnoteDialog('', { isNew: true });
+    if (!text) return this.editor.commands.focus();
+    this.editor.chain().focus().insertContentAt(at, { type: 'footnote', attrs: { text } }).setTextSelection(at + 1).run();
+    this.refreshNotes();
+  }
+  async editFootnote(pos) {
+    const node = this.editor.state.doc.nodeAt(pos);
+    if (node?.type.name !== 'footnote') return;
+    const text = await footnoteDialog(node.attrs.text);
+    if (text === null) return this.editor.commands.focus();
+    const tr = this.editor.state.tr;
+    if (text === '') tr.delete(pos, pos + node.nodeSize);
+    else tr.setNodeMarkup(pos, undefined, { ...node.attrs, text });
+    this.editor.view.dispatch(tr);
+    this.editor.commands.focus();
+    this.refreshNotes();
   }
   markDirty() {
     if (!this.dirty) {
@@ -1061,6 +1124,7 @@ export class DocEditor {
   toggleOutline() {
     this.root.classList.toggle('outline-on');
     this.refreshOutline();
+    this.refreshNotes();
     this.renderStatus();
   }
   refreshOutlineSoon = debounce(() => this.refreshOutline(), 400);
@@ -1099,11 +1163,12 @@ export class DocEditor {
     const stop = () => (e.preventDefault(), e.stopPropagation());
     if (k === 's' && e.shiftKey) (stop(), this.saveAs());
     else if (k === 's') (stop(), this.save());
-    else if (k === 'f') (stop(), this.toggleFind(true));
+    else if (k === 'f' && !e.altKey) (stop(), this.toggleFind(true));
     else if (k === 'h') (stop(), this.toggleFind(true), setTimeout(() => this.replInput.focus(), 20));
     else if (k === 'k' && this.mode === 'visual') (stop(), this.editLink());
     else if (k === 'p') (stop(), this.print());
     else if (e.key === 'Enter' && this.mode === 'visual') (stop(), this.insertBreak('pageBreak'));
+    else if (k === 'f' && e.altKey && this.mode === 'visual') (stop(), this.insertFootnote());
     else if (this.mode === 'visual' && !e.altKey && this.wordKey(e, k)) stop();
   }
 
@@ -1393,6 +1458,8 @@ export class DocEditor {
     this.dirty = false;
     this.onDirty?.(false);
     this.renderStatus();
+    this.refreshOutline();
+    this.refreshNotes();
   }
 
   // ---------------- export ----------------
@@ -1422,6 +1489,7 @@ export class DocEditor {
     const font = this.baseFont();
     const fonts = withFonts ? this.fontFaceCss(html) : '';
     const page = withFonts ? this.page() : null;
+    html = endnotesHtml(tocToHtml(html, this.headingPages()));
     // printed charts are drawn in their final state (no motion)
     if (withFonts) html = html.replace(/src="(data:image\/svg\+xml[^"]*)"/g, (m, src) => `src="${staticSvgSrc(src.replace(/&amp;/g, '&'))}"`);
     if (page) html = htmlForPrint(html, page);
@@ -1433,7 +1501,7 @@ export class DocEditor {
       .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}`
       : '';
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
-      body{margin:0;background:#fff;color:#2f2622}
+      body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}
       .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
       h1,h2,h3,h4{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:2.1em}h2{font-size:1.6em}h3{font-size:1.3em}
       p{margin:0 0 .8em}img{max-width:100%;height:auto;border-radius:6px}
@@ -1505,7 +1573,11 @@ export class DocEditor {
   async writeDocx(html, out) {
     const inl = await this.inlineImages(html);
     const page = this.page();
-    await window.shelf.exporter.docx(await this.docxHtml(inl), out, this.title, page ? docxOptions(page, esc) : null);
+    const { html: withNotes, notes } = docxFootnotes(await this.docxHtml(inl));
+    const pages = this.headingPages();
+    const heads = [...new DOMParser().parseFromString(`<body>${withNotes}</body>`, 'text/html').body.querySelectorAll('h1,h2,h3,h4')].map((hd, i) => ({ level: Number(hd.nodeName[1]), text: hd.textContent.trim(), page: pages?.[i] ?? '' }));
+    const { html: body, toc } = docxToc(withNotes, heads);
+    await window.shelf.exporter.docx(body, out, this.title, page ? docxOptions(page, esc) : null, { footnotes: notes, toc });
   }
 
   async docxHtml(html) {

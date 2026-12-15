@@ -1769,7 +1769,7 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   border-radius: 10px;
   border: 1.5px solid var(--line);
   background: var(--raised);
-  color: var(--ink);
+  color: var(--text);
   font: inherit;
   font-weight: 700;
   font-size: 12.5px;
@@ -1806,7 +1806,7 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  color: var(--ink-3, #a08f80);
+  color: var(--muted);
 }
 .kbd-row {
   display: flex;
@@ -1844,7 +1844,7 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
 .gx-hint {
   display: block;
   margin-top: 8px;
-  color: var(--ink-3, #a08f80);
+  color: var(--muted);
   line-height: 1.4;
 }
 .gx-hint:empty {
@@ -1858,4 +1858,156 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   max-width: 100%;
   max-height: 300px;
   margin: 0 auto;
+}
+
+/* ---------- footnotes ---------- */
+.ed-content .ProseMirror {
+  counter-reset: fn;
+}
+.ProseMirror sup.fn-ref {
+  counter-increment: fn;
+  display: inline-block;
+  min-width: 1.1em;
+  padding: 0 0.15em;
+  margin: 0 0.05em;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--coral, #e8505b) 14%, transparent);
+  color: var(--coral, #e8505b);
+  font-weight: 800;
+  font-size: 0.68em;
+  line-height: 1.3;
+  text-align: center;
+  vertical-align: super;
+  cursor: pointer;
+  font-family: var(--font-ui);
+}
+.ProseMirror sup.fn-ref::after {
+  content: counter(fn);
+}
+.ProseMirror sup.fn-ref.ProseMirror-selectednode {
+  outline: 2px solid var(--purple);
+}
+.ed-notes {
+  max-width: var(--doc-width, 780px);
+  margin: 8px auto 40px;
+  padding: 14px 22px 4px;
+  border-top: 1.5px solid var(--line);
+  font-family: var(--doc-font);
+  font-size: calc(var(--doc-size, 17px) * 0.85);
+  color: var(--text-2);
+}
+.ed-notes[hidden],
+.ed-paper.paged .ed-notes {
+  display: none;
+}
+.ed-notes-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 800 12px var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.ed-notes-title svg {
+  width: 15px;
+  height: 15px;
+}
+.ed-notes ol {
+  margin: 0;
+  padding-left: 1.6em;
+}
+.ed-notes li {
+  margin: 0.25em 0;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.ed-notes li:hover {
+  background: var(--card-2);
+}
+.fn-dialog {
+  display: grid;
+  gap: 8px;
+  min-width: min(480px, 80vw);
+}
+.fn-dialog small {
+  color: var(--muted);
+}
+.read-content .fn-ref {
+  font-size: 0.7em;
+}
+.read-content .fn-ref a {
+  text-decoration: none;
+  color: var(--coral, #e8505b);
+  font-weight: 700;
+}
+.read-content .fn-notes {
+  margin-top: 2em;
+  font-size: 0.88em;
+}
+.read-content .fn-notes hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  width: 30%;
+  margin: 0 0 0.6em;
+}
+.read-content .fn-title {
+  font-weight: 700;
+}
+
+/* ---------- table of contents block ---------- */
+.ProseMirror .toc-block {
+  margin: 0.4em 0 1.4em;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--line-2);
+  cursor: default;
+  user-select: none;
+}
+.ProseMirror .toc-block.ProseMirror-selectednode {
+  border-color: var(--purple);
+  border-style: solid;
+}
+.toc-block .toc-title {
+  font-size: 1.35em;
+  font-weight: 700;
+  margin: 0 0 0.6em;
+}
+.toc-block .toc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  padding: 0.12em 0;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+.ProseMirror .toc-block .toc-row:hover .toc-text {
+  color: var(--purple);
+}
+.toc-block .toc-row.l1 {
+  font-weight: 700;
+}
+.toc-block .toc-row.l2 {
+  padding-left: 1.4em;
+}
+.toc-block .toc-row.l3 {
+  padding-left: 2.8em;
+}
+.toc-block .toc-row.l4 {
+  padding-left: 4.2em;
+}
+.toc-block .toc-dots {
+  flex: 1;
+  border-bottom: 1.5px dotted var(--line-2);
+  transform: translateY(-0.25em);
+}
+.toc-block .toc-page {
+  min-width: 1.5em;
+  text-align: right;
+}
+.toc-block .toc-empty {
+  color: var(--muted);
+  font-size: 0.9em;
 }

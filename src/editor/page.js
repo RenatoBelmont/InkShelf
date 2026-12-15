@@ -251,6 +251,7 @@ export class PageView {
       );
     }
     this.layer.replaceChildren(...sheets);
+    this.ed.refreshNotesSoon?.();
     this.ed.paper.style.minHeight = total * m.h + (total - 1) * SHEET_GAP + 'px';
   }
   destroy() {

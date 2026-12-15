@@ -3,6 +3,7 @@ import taskLists from 'markdown-it-task-lists';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { pathUtil, fileUrl, urlToPath } from '../ui/ui.js';
+import { mdFootnotesIn, mdFootnotesOut } from './footnotes.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, breaks: false, typographer: false }).use(taskLists, { enabled: true });
 
@@ -15,7 +16,7 @@ export function splitFrontMatter(text) {
 const isRelative = (src) => src && !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(src);
 
 export function mdToHtml(text, docPath) {
-  const html = md.render(text);
+  const html = md.render(mdFootnotesIn(text));
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   const dir = docPath ? pathUtil.dirname(docPath) : null;
   for (const img of doc.querySelectorAll('img')) {
@@ -94,6 +95,17 @@ function makeTurndown(docPath) {
       return `![${alt}](${src}${title ? ` "${title}"` : ''})`;
     },
   });
+  // footnotes become [^n] here; htmlToMd appends their definitions
+  td.notes = [];
+  td.addRule('footnote', {
+    filter: (n) => n.nodeName === 'SUP' && n.hasAttribute('data-footnote'),
+    replacement: (_c, node) => `[^${td.notes.push(node.getAttribute('data-footnote') || '')}]`,
+  });
+  // the table of contents stays as a raw block, so it is rebuilt on opening
+  td.addRule('toc', {
+    filter: (n) => n.nodeName === 'DIV' && n.hasAttribute('data-toc'),
+    replacement: (_c, node) => `\n\n<div data-toc data-title="${(node.getAttribute('data-title') ?? 'Sumário').replace(/"/g, '&quot;')}" data-depth="${node.getAttribute('data-depth') || 3}"></div>\n\n`,
+  });
   td.addRule('emptyParagraph', {
     filter: (n) => n.nodeName === 'P' && !n.textContent.trim() && !n.querySelector('img'),
     replacement: () => '\n\n',
@@ -105,6 +117,9 @@ function prepareDom(html) {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   doc.querySelectorAll('li[data-type="taskItem"] > label').forEach((l) => l.remove());
   doc.querySelectorAll('colgroup').forEach((c) => c.remove());
+  // an empty marker would count as blank for the converter
+  doc.querySelectorAll('sup[data-footnote]').forEach((s) => (s.textContent = '*'));
+  doc.querySelectorAll('div[data-toc]').forEach((d) => (d.textContent = 'toc'));
   for (const cell of doc.querySelectorAll('td, th')) {
     const ps = cell.querySelectorAll(':scope > p');
     if (ps.length) cell.innerHTML = [...ps].map((p) => p.innerHTML).join('<br>');
@@ -126,8 +141,9 @@ function prepareDom(html) {
 }
 
 export function htmlToMd(html, docPath) {
-  const out = makeTurndown(docPath).turndown(prepareDom(html));
-  return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  const td = makeTurndown(docPath);
+  const out = td.turndown(prepareDom(html));
+  return mdFootnotesOut(out.replace(/\n{3,}/g, '\n\n').trim() + '\n', td.notes);
 }
 
 /** True when the document uses formatting that plain Markdown cannot keep. */

@@ -573,6 +573,7 @@ export class StoryMode {
     ed.view.updateState(EditorState.create({ doc: st.doc, plugins: st.plugins, selection: Selection.atStart(st.doc) }));
     this.ed.scroll.scrollTop = 0;
     this.ed.refreshOutline();
+    this.ed.refreshNotes?.();
     this.ed.renderStatusSoon();
   }
   openChapter(id, { find = null, focus = true } = {}) {
