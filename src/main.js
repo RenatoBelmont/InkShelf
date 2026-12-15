@@ -217,6 +217,15 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
 };
 
 actions.openItem = (it) => actions.openPath(it.path);
+/** Opens a book at one of its highlights. */
+actions.openHighlight = async (p, hlId) => {
+  const tab = await actions.openPath(p);
+  const r = tab?.inst;
+  if (!r?.goToHighlight) return;
+  for (let i = 0; i < 40 && !r.ann?.highlights; i++) await new Promise((res) => setTimeout(res, 100));
+  const hl = r.ann.highlights.find((x) => x.id === hlId);
+  if (hl) setTimeout(() => r.goToHighlight(hl), 500);
+};
 
 /** Closes a file's tab without asking and opens it again (after restoring a version). */
 actions.reopenPath = async (p) => {

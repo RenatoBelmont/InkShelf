@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('shelf', {
     pathFor: (f) => webUtils.getPathForFile(f),
   },
   dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
-  ann: { get: invoke('ann:get'), set: invoke('ann:set') },
+  ann: { get: invoke('ann:get'), set: invoke('ann:set'), all: invoke('ann:all') },
   stats: { get: invoke('stats:get'), log: invoke('stats:log'), finish: invoke('stats:finish'), goal: invoke('stats:goal') },
   versions: { snapshot: invoke('versions:snapshot'), list: invoke('versions:list'), restore: invoke('versions:restore'), openCopy: invoke('versions:openCopy'), remove: invoke('versions:remove') },
   fonts: {

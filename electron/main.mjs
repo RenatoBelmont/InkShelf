@@ -483,6 +483,19 @@ async function docxPage(p) {
     return true;
   });
 
+  // every book's highlights, for the notebook
+  ipcMain.handle('ann:all', async () => {
+    const out = [];
+    for (const it of Object.values(library.items)) {
+      if (it.type !== 'pdf' && it.type !== 'epub') continue;
+      try {
+        const a = JSON.parse(await fs.promises.readFile(path.join(annDir(), idFor(it.path) + '.json'), 'utf8'));
+        if (a.highlights?.length) out.push({ id: it.id, path: it.path, highlights: a.highlights });
+      } catch { /* no notes for this book */ }
+    }
+    return out;
+  });
+
   // ---------- Fonts ----------
   ipcMain.handle('fonts:system', () => systemFonts());
   ipcMain.handle('gfonts:catalog', () => gfonts.catalog());
