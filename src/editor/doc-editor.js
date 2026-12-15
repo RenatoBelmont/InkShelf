@@ -115,6 +115,8 @@ export class DocEditor {
     if (this.storyData) this.enableStory(this.storyData);
     const item = state.items.find((i) => i.path === this.path);
     if (item) window.shelf.library.update(item.id, { lastOpened: Date.now() });
+    // the file as it was before this session's edits
+    if (this.path && this.format !== 'doc') this.keepVersion('open');
   }
 
   // ---------------- build ----------------
@@ -788,6 +790,7 @@ export class DocEditor {
       { label: 'Aparência do documento…', icon: 'Palette', onClick: () => this.appearanceDialog() },
       this.path ? { label: 'Mostrar na pasta', icon: 'FolderSearch', onClick: () => window.shelf.file.showInFolder(this.path) } : null,
       this.path ? { label: 'Recarregar do disco', icon: 'RefreshCw', onClick: () => this.reload() } : null,
+      { label: 'Histórico de versões…', icon: 'History', onClick: () => this.historyDialog() },
       { sep: true },
       { label: 'Imprimir…', icon: 'Printer', hint: 'Ctrl+P', onClick: () => this.print() },
     ]);
@@ -1324,6 +1327,7 @@ export class DocEditor {
       await this.writeTo(this.path, this.format);
       this.dirty = false;
       this.onDirty?.(false);
+      this.keepVersion(auto ? 'auto' : 'manual');
       if (!silent) toast('Documento salvo');
       return true;
     } catch (e) {
@@ -1352,10 +1356,75 @@ export class DocEditor {
     this.onDirty?.(false);
     this.onTitle?.(this.title, this.path);
     window.shelf.library.upsert(target);
+    this.keepVersion('manual');
     this.buildToolbar();
     this.renderStatus();
     toast('Documento salvo');
     return true;
+  }
+
+  // ---------------- version history ----------------
+  keepVersion(kind) {
+    if (this.path) window.shelf.versions.snapshot(this.path, kind).catch(() => {});
+  }
+  async historyDialog() {
+    if (!this.path) return toast('Salve o documento para começar o histórico de versões.');
+    const list = h('div.vh-list');
+    const fmtDate = (t) => {
+      const d = new Date(t);
+      const today = new Date();
+      const yest = new Date(Date.now() - 864e5);
+      const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      if (d.toDateString() === today.toDateString()) return `Hoje, ${time}`;
+      if (d.toDateString() === yest.toDateString()) return `Ontem, ${time}`;
+      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' }) + `, ${time}`;
+    };
+    const fileLabel = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(/[/:]/g, '-').replace(',', '');
+    const kb = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+    const KIND = { manual: 'Salvo por você', auto: 'Salvamento automático', restore: 'Antes de restaurar', open: 'Ao abrir o arquivo' };
+    let close;
+    const draw = async () => {
+      const items = await window.shelf.versions.list(this.path);
+      list.replaceChildren();
+      if (!items.length) return list.append(h('p.vh-empty', {}, 'Ainda não há versões. A cada salvamento uma cópia é guardada aqui (no automático, no máximo uma a cada 10 minutos).'));
+      items.forEach((it, i) =>
+        list.append(
+          h(
+            'div.vh-row',
+            {},
+            h('div.vh-dot', { class: it.kind }),
+            h('div.vh-info', {}, h('b', {}, fmtDate(it.time)), h('small', {}, `${i === 0 ? 'Versão atual · ' : ''}${KIND[it.kind] || ''} · ${kb(it.size)}`)),
+            h('button.btn.sm.ghost', { title: 'Abrir esta versão numa nova aba, sem mexer no documento', onclick: async () => {
+              const p = await window.shelf.versions.openCopy(this.path, it.file, fileLabel(it.time));
+              close?.();
+              actions.openPath(p);
+            } }, icon('ExternalLink'), 'Abrir cópia'),
+            i === 0
+              ? null
+              : h('button.btn.sm', { onclick: async () => {
+                  const ok = await confirm('Restaurar esta versão?', `O documento volta a ficar como estava em ${fmtDate(it.time).toLowerCase()}. A versão atual continua guardada no histórico.`, { ok: 'Restaurar' });
+                  if (ok !== 'ok') return;
+                  await window.shelf.versions.restore(this.path, it.file);
+                  this.dirty = false;
+                  this.onDirty?.(false);
+                  await this.reloadQuiet();
+                  toast('Versão restaurada');
+                  close?.();
+                } }, icon('History'), 'Restaurar'),
+          ),
+        ),
+      );
+    };
+    await draw();
+    const p = modal({ title: 'Histórico de versões', icon: 'History', body: h('div.vh', {}, h('p.vh-note', {}, 'Cópias guardadas a cada salvamento (até 60 por documento). Restaurar não apaga nada: a versão atual também fica no histórico.'), list), actions: [{ label: 'Fechar', value: null, primary: true }] });
+    close = () => document.querySelector('.modal-back:last-of-type .modal-head .icon-btn')?.click();
+    await p;
+  }
+  /** Opens the file again without asking (after a restore). */
+  async reloadQuiet() {
+    this.dirty = false;
+    this.onDirty?.(false);
+    await actions.reopenPath(this.path);
   }
 
   async writeTo(path, format) {

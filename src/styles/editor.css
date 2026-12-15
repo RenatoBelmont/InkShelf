@@ -2011,3 +2011,53 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   color: var(--muted);
   font-size: 0.9em;
 }
+
+/* ---------- version history ---------- */
+.vh {
+  width: min(560px, 86vw);
+}
+.vh-note {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.vh-list {
+  display: grid;
+  gap: 6px;
+  max-height: 56vh;
+  overflow: auto;
+}
+.vh-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card);
+}
+.vh-info {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.vh-info small {
+  color: var(--muted);
+}
+.vh-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--purple);
+}
+.vh-dot.auto {
+  background: var(--line-2);
+}
+.vh-dot.open {
+  background: var(--sky);
+}
+.vh-dot.restore {
+  background: var(--yellow);
+}
+.vh-empty {
+  color: var(--muted);
+}

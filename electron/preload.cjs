@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('shelf', {
   },
   dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
   ann: { get: invoke('ann:get'), set: invoke('ann:set') },
+  versions: { snapshot: invoke('versions:snapshot'), list: invoke('versions:list'), restore: invoke('versions:restore'), openCopy: invoke('versions:openCopy'), remove: invoke('versions:remove') },
   fonts: {
     system: invoke('fonts:system'),
     gCatalog: invoke('gfonts:catalog'),

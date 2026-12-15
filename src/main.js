@@ -215,6 +215,13 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
 
 actions.openItem = (it) => actions.openPath(it.path);
 
+/** Closes a file's tab without asking and opens it again (after restoring a version). */
+actions.reopenPath = async (p) => {
+  const tab = tabs.find((t) => t.path && t.path.toLowerCase() === p.toLowerCase());
+  if (tab) await closeTab(tab, { force: true });
+  return actions.openPath(p);
+};
+
 actions.newStory = () => actions.newDocument({ story: true });
 actions.newDocument = async ({ story = false } = {}) => {
   const { DocEditor } = await import('./editor/doc-editor.js');

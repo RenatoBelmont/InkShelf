@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Library, SUPPORTED, idFor } from './library.mjs';
 import { JsonStore } from './store.mjs';
 import { systemFonts, GoogleFonts } from './fonts.mjs';
+import { Versions } from './versions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -393,8 +394,18 @@ async function docxPage(p) {
     // move the annotations along with the file
     const a = path.join(annDir(), idFor(from) + '.json');
     if (fs.existsSync(a)) await fs.promises.rename(a, path.join(annDir(), idFor(to) + '.json')).catch(() => {});
+    await versions().move(from, to);
     return to;
   });
+
+  // ---------- Version history ----------
+  let versionsStore = null;
+  const versions = () => (versionsStore ||= new Versions(dataDir()));
+  ipcMain.handle('versions:snapshot', (_e, file, kind) => versions().snapshot(file, kind));
+  ipcMain.handle('versions:list', (_e, file) => versions().list(file));
+  ipcMain.handle('versions:restore', (_e, file, name) => versions().restore(file, name));
+  ipcMain.handle('versions:openCopy', (_e, file, name, label) => versions().openCopy(file, name, label));
+  ipcMain.handle('versions:remove', (_e, file, name) => versions().remove(file, name));
   ipcMain.handle('file:readInks', async (_e, p) => JSON.parse(zlib.gunzipSync(await fs.promises.readFile(p)).toString('utf8')));
   ipcMain.handle('file:writeText', async (_e, p, text) => {
     await fs.promises.writeFile(p, text, 'utf8');
