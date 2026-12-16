@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('shelf', {
     saveAsset: invoke('doc:saveAsset'),
     pathFor: (f) => webUtils.getPathForFile(f),
   },
-  dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), confirm: invoke('dialog:confirm') },
+  dialog: { open: invoke('dialog:open'), save: invoke('dialog:save'), folder: invoke('dialog:folder'), confirm: invoke('dialog:confirm') },
   ann: { get: invoke('ann:get'), set: invoke('ann:set'), all: invoke('ann:all') },
   search: { prepare: invoke('search:prepare'), storePdf: invoke('search:storePdf'), query: invoke('search:query'), onProgress: on('search:progress') },
   sync: { status: invoke('sync:status'), chooseFolder: invoke('sync:chooseFolder'), setFolder: invoke('sync:setFolder'), run: invoke('sync:run'), backup: invoke('sync:backup'), backups: invoke('sync:backups'), openBackups: invoke('sync:openBackups'), restore: invoke('sync:restore'), onChanged: on('sync:changed') },

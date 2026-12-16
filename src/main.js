@@ -60,6 +60,7 @@ function buildShell() {
     railBtn('stats', 'Painel de leitura', icon('ChartNoAxesColumnIncreasing'), () => showHubFilter('stats')),
     railBtn('notebook', 'Caderno de destaques', icon('Highlighter'), () => showHubFilter('notebook')),
     railBtn('find', 'Buscar dentro dos arquivos', icon('TextSearch'), () => showHubFilter('find')),
+    railBtn('pdftools', 'Ferramentas de PDF: juntar, organizar, comprimir, converter', icon('Layers'), () => actions.openPdfTools()),
     railBtn('open', 'Abrir arquivo', icon('Bookmark'), () => actions.openDialog()),
     h('div.rail-spacer'),
     railBtn('settings', 'Configurações', icon('Settings'), () => actions.openSettings()),
@@ -99,7 +100,7 @@ function showHubFilter(f) {
   updateRail(f);
 }
 function updateRail(f) {
-  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : active?.kind === 'settings' && b.dataset.id === 'settings'));
+  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : (active?.kind === 'settings' && b.dataset.id === 'settings') || (active?.kind === 'pdftools' && b.dataset.id === 'pdftools')));
   if (f) state.hubFilter = f;
 }
 
@@ -117,7 +118,7 @@ function renderTabEl(tab) {
     return;
   }
   el.replaceChildren(
-    tab.kind === 'settings' ? icon('Settings') : tab.kind === 'compare' ? icon('GitCompare') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
+    tab.kind === 'settings' ? icon('Settings') : tab.kind === 'compare' ? icon('GitCompare') : tab.kind === 'pdftools' ? icon('Layers') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
     h('span.tab-title', {}, tab.title),
     h('button.tab-close', { title: 'Fechar (Ctrl+W)', onclick: (e) => (e.stopPropagation(), closeTab(tab)) }, icon('X')),
   );
@@ -426,6 +427,23 @@ actions.openCompare = async (a, b) => {
   tab.inst = new CompareView(tab.view, { a, b });
   activate(tab);
   await tab.inst.load();
+};
+
+/** The PDF tools screen; with paths, they are added to it (a new screen when the open one has pages). */
+actions.openPdfTools = async (paths = []) => {
+  let tab = tabs.find((t) => t.kind === 'pdftools');
+  if (tab && paths.length && tab.inst.pages.length) tab = null;
+  if (!tab) {
+    const { PdfTools } = await import('./hub/pdf-tools.js');
+    tab = addTab('pdftools', { title: 'Ferramentas de PDF' });
+    tab.inst = new PdfTools(tab.view, { paths });
+    activate(tab);
+    await tab.inst.load();
+  } else {
+    activate(tab);
+    if (paths.length) await tab.inst.addFiles(paths);
+  }
+  return tab;
 };
 
 actions.toggleTheme = () => setSetting({ theme: effectiveDark() ? 'light' : 'dark' });

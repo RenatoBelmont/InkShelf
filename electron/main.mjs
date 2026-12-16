@@ -219,6 +219,7 @@ function registerProtocols() {
 }
 
 function textFilters(kind) {
+  if (kind === 'pdfimg') return [{ name: 'PDF e imagens', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }, { name: 'PDF', extensions: ['pdf'] }, { name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
   if (kind === 'image') return [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] }];
   if (kind === 'docs')
     return [
@@ -526,6 +527,10 @@ async function docxPage(p) {
       filters: textFilters(kind),
     });
     return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:folder', async (_e, { title, defaultPath } = {}) => {
+    const r = await dialog.showOpenDialog(win, { title, defaultPath: defaultPath || app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
   });
   ipcMain.handle('dialog:save', async (_e, { defaultPath, filters }) => {
     const r = await dialog.showSaveDialog(win, {

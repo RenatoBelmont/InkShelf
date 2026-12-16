@@ -161,6 +161,7 @@ export class PdfReader extends ReaderBase {
       h('button.r-tool', { title: 'Gerar audiobook (MP3)', onclick: () => this.item && import('./audiobook.js').then((m) => m.openAudiobook(this.item)) }, icon('Headphones')),
       h('button.r-tool', { title: 'Reconhecer texto (OCR)', onclick: () => this.runOcr() }, icon('ScanText')),
       h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature')),
+      h('button.r-tool', { title: 'Editar páginas: juntar, girar, remover, comprimir, converter', onclick: () => actions.openPdfTools([this.path]) }, icon('Layers')),
     ];
   }
 
