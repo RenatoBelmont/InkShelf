@@ -3,11 +3,13 @@
   "version": "1.0.23",
   "description": "InkShelf — estante, leitor e editor de textos",
   "main": "electron/main.mjs",
+  "desktopName": "inkshelf.desktop",
   "scripts": {
     "dev": "vite --config vite.config.mjs",
     "build:renderer": "vite build --config vite.config.mjs",
     "start": "npm run build:renderer && electron . --no-sandbox",
-    "dist:win": "npm run build:renderer && node build/build-win.cjs"
+    "dist:win": "npm run build:renderer && node build/build-win.cjs",
+    "dist:linux": "npm run build:renderer && electron-builder --linux AppImage deb --x64 --publish never"
   },
   "keywords": [],
   "author": "InkShelf",
@@ -111,76 +113,108 @@
       "language": "1046",
       "artifactName": "InkShelf-Setup-${version}.${ext}"
     },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "inkshelf",
+      "syncDesktopName": true,
+      "synopsis": "Estante, leitor e editor de livros e documentos",
+      "description": "InkShelf: estante de livros, leitor de PDF, EPUB e quadrinhos, editor de documentos e ferramentas de PDF.",
+      "maintainer": "InkShelf <inkshelf@users.noreply.github.com>",
+      "artifactName": "InkShelf-${version}-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Keywords": "livros;leitor;pdf;epub;ebook;quadrinhos;editor;"
+        }
+      }
+    },
+    "deb": {
+      "artifactName": "InkShelf_${version}_amd64.${ext}"
+    },
     "fileAssociations": [
       {
         "ext": "md",
         "name": "Markdown",
         "description": "Documento Markdown",
         "icon": "build/filetypes/inkshelf-md.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "text/markdown"
       },
       {
         "ext": "markdown",
         "name": "Markdown",
         "description": "Documento Markdown",
         "icon": "build/filetypes/inkshelf-md.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "text/markdown"
       },
       {
         "ext": "txt",
         "name": "Texto",
         "description": "Documento de texto",
         "icon": "build/filetypes/inkshelf-txt.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "text/plain"
       },
       {
         "ext": "inks",
         "name": "InkShelf",
         "description": "Documento InkShelf",
         "icon": "build/filetypes/inkshelf-inks.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "application/x-inkshelf"
       },
       {
         "ext": "pdf",
         "name": "PDF",
         "description": "Documento PDF",
         "icon": "build/filetypes/inkshelf-pdf.ico",
-        "role": "Viewer"
+        "role": "Viewer",
+        "mimeType": "application/pdf"
       },
       {
         "ext": "epub",
         "name": "EPUB",
         "description": "Livro EPUB",
         "icon": "build/filetypes/inkshelf-epub.ico",
-        "role": "Viewer"
+        "role": "Viewer",
+        "mimeType": "application/epub+zip"
       },
       {
         "ext": "docx",
         "name": "Word",
         "description": "Documento do Word",
         "icon": "build/filetypes/inkshelf-docx.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       },
       {
         "ext": "doc",
         "name": "Word 97-2003",
         "description": "Documento do Word 97-2003",
         "icon": "build/filetypes/inkshelf-docx.ico",
-        "role": "Editor"
+        "role": "Editor",
+        "mimeType": "application/msword"
       },
       {
         "ext": "cbz",
         "name": "Quadrinho",
         "description": "Quadrinho (CBZ)",
         "icon": "build/filetypes/inkshelf-comic.ico",
-        "role": "Viewer"
+        "role": "Viewer",
+        "mimeType": "application/vnd.comicbook+zip"
       },
       {
         "ext": "cbr",
         "name": "Quadrinho",
         "description": "Quadrinho (CBR)",
         "icon": "build/filetypes/inkshelf-comic.ico",
-        "role": "Viewer"
+        "role": "Viewer",
+        "mimeType": "application/vnd.comicbook-rar"
       }
     ],
     "publish": null

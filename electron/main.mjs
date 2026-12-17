@@ -130,6 +130,23 @@ function fittedBounds() {
   return { bounds: { x, y, width, height }, fill };
 }
 
+/**
+ * Linux has no login items: a .desktop file in ~/.config/autostart does it.
+ * An AppImage is started through its own file (APPIMAGE), not the mounted copy.
+ */
+function linuxAutostart(on) {
+  const dir = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart');
+  const file = path.join(dir, 'inkshelf.desktop');
+  if (!on) {
+    fs.rmSync(file, { force: true });
+    return false;
+  }
+  const exe = process.env.APPIMAGE || process.execPath;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=InkShelf', `Exec="${exe}" --hidden`, 'Icon=inkshelf', 'X-GNOME-Autostart-enabled=true', 'NoDisplay=false', 'Comment=Avisos de contas a vencer', ''].join('\n'));
+  return true;
+}
+
 function createWindow() {
   const { bounds, fill } = fittedBounds();
   win = new BrowserWindow({
@@ -820,11 +837,12 @@ async function docxPage(p) {
     shell.showItemInFolder(f);
   });
   ipcMain.handle('app:setStartup', (_e, on) => {
+    if (process.platform === 'linux') return linuxAutostart(!!on);
     app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] });
     return app.getLoginItemSettings().openAtLogin;
   });
   ipcMain.handle('reminders:check', () => reminders?.check({ force: true }).length || 0);
-  ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion() }));
+  ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion(), platform: process.platform }));
 }
 
 app.whenReady().then(() => {

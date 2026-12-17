@@ -167,6 +167,7 @@ export class SettingsView {
     );
 
     const paths = (this.paths ||= await window.shelf.app.paths());
+    const linux = paths.platform === 'linux';
     const body = h(
       'div.set-wrap',
       {},
@@ -193,7 +194,7 @@ export class SettingsView {
             : h('small', { style: { color: 'var(--muted)' } }, 'Nenhuma pasta acompanhada.'),
         ),
         h('div.row', { style: { justifyContent: 'flex-start', marginTop: '12px' } }, h('button.btn.coral.sm', { onclick: () => window.shelf.library.addFolder() }, icon('FolderPlus'), 'Adicionar pasta'), h('button.btn.raised.sm', { onclick: () => window.shelf.library.import() }, icon('Upload'), 'Importar arquivos')),
-        this.row('Guardar arquivos abertos avulsos', 'Documentos e contas abertos pelo “Abrir com” do Windows ficam só em Recentes. Ligue para guardá-los em Documentos e Contas.', this.toggle('keepOpened', false)),
+        this.row('Guardar arquivos abertos avulsos', `Documentos e contas abertos pelo “Abrir com” ${linux ? 'do sistema' : 'do Windows'} ficam só em Recentes. Ligue para guardá-los em Documentos e Contas.`, this.toggle('keepOpened', false)),
         this.row(
           'Itens ocultos',
           `${state.items.filter((i) => i.hidden).length} itens removidos da estante (o arquivo continua no disco).`,
@@ -208,13 +209,13 @@ export class SettingsView {
       this.featuresSection(),
       !feat('bills') ? null : this.section(
         'Contas e lembretes',
-        'Avisos do Windows quando um boleto ou fatura estiver para vencer.',
+        `Avisos ${linux ? 'na área de trabalho' : 'do Windows'} quando um boleto ou fatura estiver para vencer.`,
         'BellRing',
         'var(--coral)',
         this.row('Avisar vencimentos', 'Uma notificação por dia para cada conta vencendo ou vencida que não foi marcada como paga.', this.toggle('billReminders')),
         this.row('Avisar com antecedência de', null, this.choice('remindDays', [[1, '1 dia'], [3, '3 dias'], [5, '5 dias'], [7, '7 dias']])),
         this.row('Continuar na bandeja ao fechar', 'Ao fechar a janela, o InkShelf fica perto do relógio para poder avisar. Para sair, use o botão direito no ícone.', this.toggle('closeToTray')),
-        this.row('Iniciar com o Windows', 'Abre escondido na bandeja quando o computador liga, só para os avisos.', h('label.switch', {}, (() => {
+        this.row(linux ? 'Iniciar com o sistema' : 'Iniciar com o Windows', 'Abre escondido na bandeja quando o computador liga, só para os avisos.', h('label.switch', {}, (() => {
           const input = h('input', { type: 'checkbox', checked: !!state.settings.startWithWindows });
           input.addEventListener('change', async () => {
             await setSetting({ startWithWindows: input.checked });
