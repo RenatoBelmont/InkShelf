@@ -1,3 +1,4 @@
+import { feat } from '../lib/features.js';
 import { WritingTracker, onWords, writingChips } from './writing.js';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -582,8 +583,8 @@ export class DocEditor {
       { label: 'Quebra de linha', icon: 'CornerDownLeft', hint: 'Shift+Enter', onClick: () => c().setHardBreak().run() },
       { label: 'Sumário', icon: 'ListTree', onClick: () => this.insertBreak('toc') },
       { label: 'Nota de rodapé', icon: 'MessageSquareQuote', hint: 'Ctrl+Alt+F', onClick: () => this.insertFootnote() },
-      { label: 'Citação de obra (ABNT)…', icon: 'BookMarked', onClick: () => this.insertCitation() },
-      { label: 'Referências bibliográficas', icon: 'Library', onClick: () => this.insertBibliography() },
+      feat('citations') ? { label: 'Citação de obra (ABNT)…', icon: 'BookMarked', onClick: () => this.insertCitation() } : null,
+      feat('citations') ? { label: 'Referências bibliográficas', icon: 'Library', onClick: () => this.insertBibliography() } : null,
       { label: 'Quebra de página', icon: 'SeparatorHorizontal', hint: 'Ctrl+Enter', onClick: () => this.insertBreak('pageBreak') },
       { label: 'Quebra de coluna', icon: 'Columns2', onClick: () => this.insertBreak('columnBreak') },
       { label: 'Cabeçalho e rodapé…', icon: 'PanelTop', onClick: () => this.pageDialog('header') },

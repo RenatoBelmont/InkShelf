@@ -1,3 +1,4 @@
+import { feat } from '../lib/features.js';
 import { sentencesOf } from './tts.js';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { PageFlip } from 'page-flip';
@@ -149,7 +150,7 @@ export class PdfReader extends ReaderBase {
     this.stage.addEventListener('mouseup', (e) => this.onMouseUp(e));
     this.stage.addEventListener('click', (e) => this.onClick(e));
     if (this.item) window.shelf.library.update(this.item.id, { lastOpened: Date.now(), pages: this.n });
-    this.offerOcr().catch(() => {});
+    if (feat('ocr')) this.offerOcr().catch(() => {});
   }
 
   totalPages() {
@@ -158,10 +159,10 @@ export class PdfReader extends ReaderBase {
 
   extraTools() {
     return [
-      h('button.r-tool', { title: 'Gerar audiobook (MP3)', onclick: () => this.item && import('./audiobook.js').then((m) => m.openAudiobook(this.item)) }, icon('Headphones')),
-      h('button.r-tool', { title: 'Reconhecer texto (OCR)', onclick: () => this.runOcr() }, icon('ScanText')),
-      h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature')),
-      h('button.r-tool', { title: 'Editar páginas: juntar, girar, remover, comprimir, converter', onclick: () => actions.openPdfTools([this.path]) }, icon('Layers')),
+      feat('audiobook') ? h('button.r-tool', { title: 'Gerar audiobook (MP3)', onclick: () => this.item && import('./audiobook.js').then((m) => m.openAudiobook(this.item)) }, icon('Headphones')) : null,
+      feat('ocr') ? h('button.r-tool', { title: 'Reconhecer texto (OCR)', onclick: () => this.runOcr() }, icon('ScanText')) : null,
+      feat('sign') ? h('button.r-tool', { title: 'Preencher e assinar', onclick: () => this.fillAndSign() }, icon('Signature')) : null,
+      feat('pdftools') ? h('button.r-tool', { title: 'Editar páginas: juntar, girar, remover, comprimir, converter', onclick: () => actions.openPdfTools([this.path]) }, icon('Layers')) : null,
     ];
   }
 

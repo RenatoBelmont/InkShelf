@@ -131,7 +131,10 @@ export class PdfTools {
       ),
     );
     this.saveInfo = h('div.pt-saveinfo');
-    this.side.replaceChildren(
+    // options scroll; the buttons stay at the bottom, also on small screens
+    const opts = h('div.pt-opts');
+    this.side.replaceChildren(opts);
+    opts.append(
       h('div.pt-sec', {}, h('div.pt-h', {}, icon('Stamp'), "Marca d'água"), wmToggle, wmBody),
       h('div.pt-sec', {}, h('div.pt-h', {}, icon('FileArchive'), 'Compressão'), comp),
       h(
@@ -141,12 +144,14 @@ export class PdfTools {
         h('div.pt-f2', {}, h('label.pt-f', {}, h('span', {}, 'Formato'), h('select.select', { onchange: (e) => set('imgFormat', e.target.value) }, h('option', { value: 'png', selected: o.imgFormat === 'png' }, 'PNG'), h('option', { value: 'jpg', selected: o.imgFormat === 'jpg' }, 'JPG'))), h('label.pt-f', {}, h('span', {}, 'Qualidade'), h('select.select', { onchange: (e) => set('imgDpi', Number(e.target.value)) }, [[96, 'Tela (96 dpi)'], [150, 'Boa (150 dpi)'], [300, 'Impressão (300 dpi)']].map(([v, l]) => h('option', { value: v, selected: o.imgDpi === v }, l))))),
         h('label.pt-f', {}, h('span', {}, 'Página das imagens adicionadas'), h('select.select', { onchange: (e) => set('imgPage', e.target.value) }, Object.entries(PAGE_SIZES).map(([v, l]) => h('option', { value: v, selected: o.imgPage === v }, l)))),
       ),
+    );
+    this.side.append(
       h(
         'div.pt-actions',
         {},
         this.saveInfo,
         h('button.btn.coral.pt-save', { onclick: () => this.savePdf() }, icon('Save'), 'Salvar PDF…'),
-        h('div.pt-act2', {}, h('button.btn', { onclick: () => this.savePdf({ onlySel: true }), title: 'Salva só as páginas selecionadas num PDF novo' }, icon('FileOutput'), 'Extrair seleção'), h('button.btn', { onclick: () => this.exportImages() }, icon('Images'), 'Salvar como imagens')),
+        h('div.pt-act2', {}, h('button.btn', { onclick: () => this.savePdf({ onlySel: true }), title: 'Salva só as páginas selecionadas num PDF novo' }, icon('FileOutput'), 'Extrair seleção'), h('button.btn', { onclick: () => this.exportImages(), title: 'Salva as páginas (ou só as selecionadas) como PNG ou JPG' }, icon('Images'), 'Salvar como imagens')),
       ),
     );
   }

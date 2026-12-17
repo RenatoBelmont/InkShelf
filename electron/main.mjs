@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu, Tray, nativeImage, Notification } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu, Tray, nativeImage, Notification, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -108,8 +108,30 @@ function overlayColors(dark = isDark()) {
     : { color: '#00000000', symbolColor: '#4a3b30', height: 44 };
 }
 
+/**
+ * Window size that fits the screen it opens on (without the taskbar): a size
+ * saved on a bigger monitor, or the default on a 1366×768 notebook, would put
+ * the bottom of the window out of sight.
+ */
+function fittedBounds() {
+  const saved = settings.get('bounds');
+  const want = saved || { width: 1360, height: 860 };
+  const display = saved ? screen.getDisplayMatching({ x: saved.x ?? 0, y: saved.y ?? 0, width: want.width, height: want.height }) : screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const width = Math.min(want.width, area.width);
+  const height = Math.min(want.height, area.height);
+  // small screen with no size chosen yet: use all of it
+  const fill = !saved && (want.width > area.width || want.height > area.height);
+  let { x, y } = want;
+  if (x == null || y == null || x < area.x || y < area.y || x + width > area.x + area.width || y + height > area.y + area.height) {
+    x = area.x + Math.round((area.width - width) / 2);
+    y = area.y + Math.round((area.height - height) / 2);
+  }
+  return { bounds: { x, y, width, height }, fill };
+}
+
 function createWindow() {
-  const bounds = settings.get('bounds') || { width: 1360, height: 860 };
+  const { bounds, fill } = fittedBounds();
   win = new BrowserWindow({
     ...bounds,
     minWidth: 980,
@@ -128,7 +150,7 @@ function createWindow() {
       spellcheck: true,
     },
   });
-  if (settings.get('maximized')) win.maximize();
+  if (settings.get('maximized') || fill) win.maximize();
   // started with Windows: stay in the tray until called
   win.once('ready-to-show', () => !startHidden && win.show());
   win.on('enter-full-screen', () => win.webContents.send('win:fullscreen-changed', true));

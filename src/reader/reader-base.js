@@ -1,3 +1,4 @@
+import { feat } from '../lib/features.js';
 import { ReadAloud } from './tts.js';
 import { ReadingTracker } from './tracker.js';
 import { h, icon, showMenu, popover, closeMenu, prompt, toast, debounce, fileUrl, esc, modal } from '../ui/ui.js';
@@ -94,8 +95,8 @@ export class ReaderBase {
       tool('select', 'TextCursor', 'Selecionar texto (para copiar, grifar ou comentar)'),
       tool('highlight', 'Highlighter', 'Grifar ao selecionar'),
       (this.toolColor = h('button.r-tool.color', { title: 'Cor do grifo', onclick: (e) => this.pickColor(e.currentTarget) }, h('i', { style: { background: this.hlColor } }))),
-      (this.ttsBtn = h('button.r-tool', { title: 'Ler em voz alta (L)', onclick: () => this.tts.toggle() }, icon('AudioLines'))),
-      (this.aidsBtn = h('button.r-tool', { title: 'Ajudas de leitura: régua, leitura dinâmica, letra para dislexia', onclick: (e) => this.aidsMenu(e.currentTarget) }, icon('Glasses'))),
+      (this.ttsBtn = feat('tts') ? h('button.r-tool', { title: 'Ler em voz alta (L)', onclick: () => this.tts.toggle() }, icon('AudioLines')) : null),
+      (this.aidsBtn = feat('aids') ? h('button.r-tool', { title: 'Ajudas de leitura: régua, leitura dinâmica, letra para dislexia', onclick: (e) => this.aidsMenu(e.currentTarget) }, icon('Glasses')) : null),
       this.extraTools?.() || null,
     );
     const body = h('div.r-body', {}, this.side, h('div.r-stage-wrap', {}, this.stage), this.toolsCol);
@@ -261,7 +262,7 @@ export class ReaderBase {
     } else if ((k === 'ArrowDown' || k === 'ArrowUp') && this.ruler?.on && this.mode !== 'scroll') {
       e.preventDefault();
       this.ruler.step(k === 'ArrowDown' ? 1 : -1);
-    } else if (k.toLowerCase() === 'r' && !e.ctrlKey && !e.altKey) {
+    } else if (k.toLowerCase() === 'r' && !e.ctrlKey && !e.altKey && feat('aids')) {
       import('./aids.js').then((m) => m.toggleRuler(this));
     } else if (k.toLowerCase() === 'b' && !e.ctrlKey) {
       this.toggleBookmark();
@@ -269,7 +270,7 @@ export class ReaderBase {
       this.setTool('hand');
     } else if (k.toLowerCase() === 't' && !e.ctrlKey) {
       this.setTool('select');
-    } else if (k.toLowerCase() === 'l' && !e.ctrlKey) {
+    } else if (k.toLowerCase() === 'l' && !e.ctrlKey && feat('tts')) {
       if (!this.tts.active) this.tts.start();
       else if (this.tts.playing) this.tts.pause();
       else this.tts.play();
@@ -622,8 +623,8 @@ export class ReaderBase {
       h('i.hl-sep'),
       h('button.hl-act', { title: existing ? 'Editar nota' : 'Grifar e comentar', onclick: () => (closeMenu(), onNote()) }, icon('MessageSquarePlus')),
       onCopy ? h('button.hl-act', { title: 'Copiar', onclick: () => (closeMenu(), onCopy()) }, icon('Copy')) : null,
-      word ? h('button.hl-act', { title: 'Dicionário', onclick: () => look('dict') }, icon('BookA')) : null,
-      text && text.length <= 3000 ? h('button.hl-act', { title: 'Traduzir', onclick: () => look('tr') }, icon('Languages')) : null,
+      word && feat('dict') ? h('button.hl-act', { title: 'Dicionário', onclick: () => look('dict') }, icon('BookA')) : null,
+      text && text.length <= 3000 && feat('dict') ? h('button.hl-act', { title: 'Traduzir', onclick: () => look('tr') }, icon('Languages')) : null,
       existing ? h('button.hl-act.danger', { title: 'Apagar grifo', onclick: () => (closeMenu(), this.deleteHighlight(existing)) }, icon('Trash2')) : null,
     );
     popover(anchor, el, { className: 'hl-menu' });

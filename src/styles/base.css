@@ -286,6 +286,8 @@ svg.lucide {
 .shell {
   display: grid;
   grid-template-columns: 76px 1fr;
+  /* the screen is as tall as the window, whatever the rail holds */
+  grid-template-rows: minmax(0, 1fr);
   background: var(--frame);
   border-radius: 20px 20px 0 0;
   margin: 0 8px;
@@ -301,6 +303,19 @@ svg.lucide {
   padding: 18px 0 14px;
   gap: 12px;
   border-right: 1px solid var(--line);
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.rail > * { flex: none; }
+.rail > .rail-spacer { flex: 1 0 0; }
+/* small screens (notebooks 1366×768): a tighter rail */
+@media (max-height: 820px) {
+  .rail { gap: 6px; padding: 10px 0 10px; }
+  .rail-btn { width: 40px !important; height: 40px !important; }
+  .rail-btn svg { width: 18px; height: 18px; }
+  .rail .avatar { width: 42px; height: 42px; }
+  .rail .avatar img { width: 34px; height: 34px; }
 }
 .rail .avatar {
   border: 0;
@@ -1019,3 +1034,4 @@ textarea,
 .toast {
   -webkit-app-region: no-drag;
 }
+.rail-btn[hidden] { display: none; }

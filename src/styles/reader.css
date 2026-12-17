@@ -236,6 +236,7 @@
 .r-body {
   display: grid;
   grid-template-columns: 0 minmax(0, 1fr) 64px;
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   min-height: 0;
   transition: grid-template-columns 0.25s var(--ease);
@@ -550,7 +551,12 @@
   justify-content: flex-end;
   gap: 12px;
   padding-bottom: 8px;
+  min-height: 0;
+  /* many tools on a short screen: they scroll instead of covering the bottom bar */
+  overflow: hidden auto;
+  scrollbar-width: none;
 }
+.r-tools > * { flex: none; }
 .r-tool {
   width: 60px;
   height: 60px;
@@ -1634,4 +1640,11 @@ body:has(.signer) .modal-back { z-index: 960; }
   .r-card { display: none; }
   .r-bottom .r-right { display: none; }
   .r-bottom { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+}
+
+/* small screens: the tool buttons get smaller and scroll if they still do not fit */
+@media (max-height: 820px) {
+  .r-tools { justify-content: flex-start; gap: 7px; overflow-y: auto; scrollbar-width: none; padding: 2px 0 6px; }
+  .r-tool { width: 46px; height: 46px; border-radius: 15px; flex: none; }
+  .r-tool svg { width: 19px; height: 19px; }
 }

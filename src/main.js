@@ -9,6 +9,7 @@ import './styles/story.css';
 import { h, icon, confirm, toast, pathUtil, closeMenu, showMenu } from './ui/ui.js';
 import { state, emit, on, setSetting, effectiveDark } from './lib/state.js';
 import { actions } from './lib/actions.js';
+import { feat } from './lib/features.js';
 import { Hub } from './hub/hub.js';
 import { TYPE_COLOR } from './hub/books.js';
 import { loadGoogleInstalled } from './editor/fonts.js';
@@ -75,6 +76,7 @@ function buildShell() {
     const t = [split.a, split.b].find((x) => x.view.contains(e.target));
     if (t && t !== active) activate(t);
   }, true);
+  applyFeatures();
   const shell = h('div.shell', {}, els.rail, els.views);
   els.drop = h('div.drop-overlay', {}, h('div', {}, icon('BookPlus'), 'Solte para adicionar à estante'));
   app.append(titlebar, shell);
@@ -102,6 +104,16 @@ function showHubFilter(f) {
 function updateRail(f) {
   els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : (active?.kind === 'settings' && b.dataset.id === 'settings') || (active?.kind === 'pdftools' && b.dataset.id === 'pdftools')));
   if (f) state.hubFilter = f;
+}
+
+/** Hides the buttons of features turned off in Settings › Recursos. */
+const RAIL_FEATURE = { bills: 'bills', stats: 'stats', notebook: 'notebook', find: 'find', pdftools: 'pdftools' };
+function applyFeatures() {
+  els.rail.querySelectorAll('.rail-btn').forEach((b) => {
+    const f = RAIL_FEATURE[b.dataset.id];
+    b.hidden = !!f && !feat(f);
+  });
+  if (split && !feat('split')) unsplit();
 }
 
 // ---------------- tabs ----------------
@@ -255,7 +267,9 @@ actions.openBeside = async (p) => {
 function tabMenu(tab) {
   const inSplit = split && (tab === split.a || tab === split.b);
   const items = [];
-  if (inSplit) {
+  if (!feat('split')) {
+    /* split screen turned off */
+  } else if (inSplit) {
     items.push({ label: 'Trocar os lados', icon: 'ArrowLeftRight', onClick: () => ((split = { a: split.b, b: split.a }), activate(active)) });
     items.push({ label: 'Voltar para uma aba só', icon: 'Square', hint: 'Ctrl+\\', onClick: () => unsplit() });
   } else {
@@ -507,7 +521,7 @@ function setupPaste() {
   window.addEventListener('paste', (e) => {
     if (active?.kind !== 'hub' || e.target.closest?.('input, textarea, [contenteditable]')) return;
     const text = (e.clipboardData?.getData('text/plain') || '').trim();
-    if (!/^https?:\/\/\S+$/i.test(text)) return;
+    if (!/^https?:\/\/\S+$/i.test(text) || !feat('later')) return;
     e.preventDefault();
     import('./hub/articles.js').then((m) => m.saveArticle(text));
   });
@@ -533,7 +547,7 @@ function setupKeys() {
     if (k === 'n' && !e.shiftKey) (e.preventDefault(), actions.newDocument());
     else if (k === 'o') (e.preventDefault(), actions.openDialog());
     else if (k === 'w') (e.preventDefault(), active && closeTab(active));
-    else if (e.key === '\\' || e.code === 'Backslash' || e.code === 'IntlBackslash') (e.preventDefault(), split ? unsplit() : splitWith(active));
+    else if (e.key === '\\' || e.code === 'Backslash' || e.code === 'IntlBackslash') (e.preventDefault(), split ? unsplit() : feat('split') && splitWith(active));
     else if (k === ',') (e.preventDefault(), actions.openSettings());
     else if (k === 'p' && active?.inst?.printDialog) (e.preventDefault(), active.inst.printDialog());
     else if (k === 'tab') {
@@ -586,6 +600,7 @@ async function boot() {
   activate(hubTab);
 
   on('settings', (_s, patch) => {
+    if ('features' in (patch || {})) applyFeatures();
     if ('theme' in patch) applyTheme();
   });
   window.shelf.theme.onSystemChange((d) => {

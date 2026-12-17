@@ -38,8 +38,8 @@ export class ComicReader extends ReaderBase {
     // what a comic reader doesn't need: text tools and reading aloud
     this.toolsCol.querySelectorAll('[data-tool="select"], [data-tool="highlight"]').forEach((b) => b.remove());
     this.toolColor.remove();
-    this.ttsBtn.remove();
-    this.aidsBtn.remove();
+    this.ttsBtn?.remove();
+    this.aidsBtn?.remove();
     this.mode = state.settings.comicMode || 'single';
     this.modeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === this.mode));
     this.fitWidth = !!state.settings.comicFitWidth;

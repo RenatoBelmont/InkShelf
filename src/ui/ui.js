@@ -44,15 +44,26 @@ export const esc = (s) =>
 
 export const debounce = (fn, ms) => {
   let t;
+  let pending = null; // the arguments of the call that has not run yet
   const d = (...a) => {
     clearTimeout(t);
-    t = setTimeout(() => fn(...a), ms);
+    pending = a;
+    t = setTimeout(() => {
+      pending = null;
+      fn(...a);
+    }, ms);
   };
+  /** Runs now: with the given arguments, or the waiting call (nothing if none is waiting). */
   d.flush = (...a) => {
     clearTimeout(t);
-    fn(...a);
+    const args = a.length ? a : pending;
+    pending = null;
+    if (args) fn(...args);
   };
-  d.cancel = () => clearTimeout(t);
+  d.cancel = () => {
+    clearTimeout(t);
+    pending = null;
+  };
   return d;
 };
 

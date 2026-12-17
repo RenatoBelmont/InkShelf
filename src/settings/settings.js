@@ -1,6 +1,7 @@
 import { h, icon, toast, confirm, pathUtil } from '../ui/ui.js';
 import { state, setSetting, on } from '../lib/state.js';
 import { actions } from '../lib/actions.js';
+import { FEATURE_GROUPS, feat } from '../lib/features.js';
 import { fontPicker, googleFontsModal, loadGoogleInstalled, googleInstalled, cssFamily } from '../editor/fonts.js';
 
 export class SettingsView {
@@ -75,6 +76,37 @@ export class SettingsView {
     };
     window.shelf.sync.status().then(draw);
     return this.section('Backup e sincronização', 'Leve anotações, progresso, estatísticas e contas pagas para outro computador, e guarde cópias de segurança.', 'CloudUpload', 'var(--purple, #8a7cc4)', body);
+  }
+
+  /** Optional features, each with its own switch. */
+  featuresSection() {
+    const set = (key, on) => setSetting({ features: { ...(state.settings.features || {}), [key]: on } });
+    const all = FEATURE_GROUPS.flatMap((g) => g.items.map(([k]) => k));
+    const off = all.filter((k) => !feat(k)).length;
+    return this.section(
+      'Recursos',
+      'Desligue o que você não usa: os botões e menus somem e a tela fica mais simples. Seus arquivos e dados continuam guardados.',
+      'ToggleRight',
+      'var(--green)',
+      h('div.feat-summary', {}, h('span', {}, off ? `${all.length - off} de ${all.length} recursos ligados` : `Todos os ${all.length} recursos ligados`), h('button.btn.sm.raised', { onclick: () => setSetting({ features: {} }) }, icon('ToggleRight'), 'Ligar todos'), h('button.btn.sm.raised', { onclick: () => setSetting({ features: Object.fromEntries(all.map((k) => [k, false])) }) }, icon('ToggleLeft'), 'Só o essencial')),
+      ...FEATURE_GROUPS.map((g) =>
+        h(
+          'div.feat-group',
+          {},
+          h('div.feat-title', {}, g.title),
+          h(
+            'div.feat-grid',
+            {},
+            g.items.map(([key, label, hint, ico]) => {
+              const input = h('input', { type: 'checkbox', checked: feat(key) });
+              input.addEventListener('change', () => set(key, input.checked));
+              return h('label.feat-item', { class: feat(key) ? 'on' : '' }, h('span.feat-ico', {}, icon(ico)), h('span.feat-txt', {}, h('b', {}, label), h('small', {}, hint)), h('span.switch', {}, input, h('i')));
+            }),
+          ),
+        ),
+      ),
+      h('p.feat-note', {}, 'Leitores e documentos já abertos mudam quando forem abertos de novo.'),
+    );
   }
 
   section(title, sub, ico, color, ...children) {
@@ -173,7 +205,8 @@ export class SettingsView {
           }, icon('Undo2'), 'Restaurar'),
         ),
       ),
-      this.section(
+      this.featuresSection(),
+      !feat('bills') ? null : this.section(
         'Contas e lembretes',
         'Avisos do Windows quando um boleto ou fatura estiver para vencer.',
         'BellRing',

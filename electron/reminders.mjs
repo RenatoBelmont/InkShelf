@@ -45,7 +45,7 @@ export class Reminders {
   }
 
   check({ force = false } = {}) {
-    if (this.settings.get('billReminders') === false || !Notification.isSupported()) return [];
+    if (this.settings.get('billReminders') === false || this.settings.get('features')?.bills === false || !Notification.isSupported()) return [];
     const today = todayKey();
     const sent = { ...(this.settings.get('reminded') || {}) };
     const list = this.due().filter((x) => force || sent[x.it.id] !== today);
