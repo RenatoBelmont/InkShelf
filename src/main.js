@@ -579,6 +579,10 @@ function setupKeys() {
 
 // ---------------- close ----------------
 async function onRequestClose() {
+  if (await prepareQuit()) window.shelf.app.closeConfirmed();
+}
+/** Asks about unsaved documents and saves the session; false when the user cancels. */
+async function prepareQuit() {
   const dirty = tabs.filter((t) => t.inst?.isDirty?.());
   if (dirty.length) {
     const r = await confirm(
@@ -586,19 +590,49 @@ async function onRequestClose() {
       dirty.length === 1 ? `“${dirty[0].title}” tem alterações não salvas.` : `${dirty.length} documentos têm alterações não salvas.`,
       { ok: 'Salvar e fechar', extra: 'Fechar sem salvar', cancel: 'Cancelar' },
     );
-    if (r === 'cancel') return;
+    if (r === 'cancel') return false;
     if (r === 'ok') {
       for (const t of dirty) {
         activate(t);
         const ok = await t.inst.save();
-        if (!ok) return;
+        if (!ok) return false;
       }
     }
   }
   saveSession();
-  for (const t of tabs) t.inst?.saveAnn?.flush?.();
+  for (const t of tabs) {
+    t.inst?.saveAnn?.flush?.();
+    if (t.kind === 'vault') t.inst.lock?.();
+  }
   await new Promise((r) => setTimeout(r, 120));
-  window.shelf.app.closeConfirmed();
+  return true;
+}
+
+// ---------------- updates ----------------
+actions.installUpdate = async () => {
+  if (!(await prepareQuit())) return;
+  const st = await window.shelf.update.install();
+  if (st?.kind === 'deb' && st.status === 'ready' && st.error) {
+    // pkexec missing or the password was not given: the system installer can do it
+    const t = toast(h('span', {}, st.error === 'cancelado' ? 'Instalação cancelada.  ' : 'Não deu para instalar daqui.  ', h('button.toast-act', { onclick: () => (t.remove(), window.shelf.update.openFile()) }, 'Abrir no instalador do sistema')), 'info', 12000);
+  }
+};
+let updateToastFor = null;
+function onUpdateState(st) {
+  emit('update', st);
+  if (st.status === 'ready' && updateToastFor !== st.version) {
+    updateToastFor = st.version;
+    const t = toast(
+      h('span', {}, `InkShelf ${st.version} baixado.  `,
+        h('button.toast-act', { onclick: () => (t.remove(), actions.installUpdate()) }, st.kind === 'deb' ? 'Instalar agora' : 'Reiniciar e atualizar'),
+        ' ', h('button.toast-act', { onclick: () => t.remove() }, 'Depois')),
+      'info', 30000,
+    );
+  } else if (st.status === 'available' && !st.asset && updateToastFor !== st.version) {
+    // a copy that cannot update itself (e.g. unpacked): point to the download page
+    updateToastFor = st.version;
+    const t = toast(h('span', {}, `InkShelf ${st.version} disponível.  `, h('button.toast-act', { onclick: () => (t.remove(), window.shelf.update.page()) }, 'Baixar')), 'info', 15000);
+  }
 }
 
 // ---------------- boot ----------------
@@ -639,6 +673,7 @@ async function boot() {
   });
   window.shelf.app.onOpenFiles((files) => files.forEach((f) => actions.openPath(f)));
   window.shelf.app.onRequestClose(onRequestClose);
+  window.shelf.update?.onState(onUpdateState);
   window.shelf.app.onNavigate?.((page) => showHubFilter(page));
   setupDrop();
   setupKeys();

@@ -17,6 +17,7 @@ import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
 import { Reminders } from './reminders.mjs';
 import { VaultStore } from './vault.mjs';
+import { Updater, RELEASES_PAGE } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -41,6 +42,7 @@ let gfonts = null;
 let forceClose = false;
 let quitting = false; // closing for real (not to the tray)
 let tray = null;
+let updater = null;
 let reminders = null;
 let syncer = null;
 let syncedOnQuit = false;
@@ -527,6 +529,15 @@ async function docxPage(p) {
   ipcMain.handle('stats:goal', (_e, goal) => stats().setGoal(goal));
   app.on('will-quit', () => statsStore?.flush());
 
+  // ---------- Updates (GitHub releases) ----------
+  ipcMain.handle('update:get', () => updater?.get());
+  ipcMain.handle('update:check', () => updater?.check());
+  ipcMain.handle('update:download', () => updater?.download());
+  ipcMain.handle('update:install', () => updater?.install());
+  ipcMain.handle('update:openFile', () => updater?.openFile());
+  ipcMain.handle('update:skip', (_e, v) => (settings.set('skipVersion', v), updater?.set({ status: 'latest' })));
+  ipcMain.handle('update:page', () => shell.openExternal(updater?.get()?.page || RELEASES_PAGE));
+
   // ---------- Vault (only ciphertext reaches this process) ----------
   let vaultStore = null;
   const vault = () => (vaultStore ||= new VaultStore(dataDir()));
@@ -856,7 +867,7 @@ async function docxPage(p) {
     return app.getLoginItemSettings().openAtLogin;
   });
   ipcMain.handle('reminders:check', () => reminders?.check({ force: true }).length || 0);
-  ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion(), platform: process.platform }));
+  ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion(), platform: process.platform, updateKind: updater?.kind || 'dev' }));
 }
 
 app.whenReady().then(() => {
@@ -873,6 +884,16 @@ app.whenReady().then(() => {
   setupTray();
   reminders = new Reminders({ library, settings, icon: appIcon(), onOpen: () => showPage('bills') });
   reminders.start();
+  updater = new Updater({
+    settings,
+    send: (st) => win && !win.isDestroyed() && win.webContents.send('update:state', st),
+    beforeQuit: () => {
+      quitting = true;
+      forceClose = true;
+      settings.flush();
+    },
+  });
+  updater.start();
 });
 
 function appIcon() {
@@ -925,6 +946,7 @@ function quitApp() {
 
 app.on('before-quit', (e) => {
   quitting = true;
+  updater?.onQuit();
   // one last sync so the other computers see today's reading
   if (!syncedOnQuit && syncer && settings?.get('syncFolder') && settings.get('syncAuto') !== false) {
     syncedOnQuit = true;

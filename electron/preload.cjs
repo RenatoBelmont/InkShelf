@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('shelf', {
   lookup: { define: invoke('lookup:define'), translate: invoke('lookup:translate') },
   audiobook: { chapters: invoke('audiobook:chapters'), folder: invoke('audiobook:folder') },
   voices: { list: invoke('voices:list'), download: invoke('voices:download'), cancel: invoke('voices:cancel'), load: invoke('voices:load'), remove: invoke('voices:remove'), onProgress: on('voices:progress') },
+  update: { get: invoke('update:get'), check: invoke('update:check'), download: invoke('update:download'), install: invoke('update:install'), openFile: invoke('update:openFile'), skip: invoke('update:skip'), page: invoke('update:page'), onState: on('update:state') },
   vault: { meta: invoke('vault:meta'), setMeta: invoke('vault:setMeta'), all: invoke('vault:all'), put: invoke('vault:put'), putMany: invoke('vault:putMany'), remove: invoke('vault:remove'), wipe: invoke('vault:wipe'), protect: invoke('vault:protect') },
   stats: { get: invoke('stats:get'), log: invoke('stats:log'), write: invoke('stats:write'), focus: invoke('stats:focus'), finish: invoke('stats:finish'), goal: invoke('stats:goal') },
   versions: { snapshot: invoke('versions:snapshot'), list: invoke('versions:list'), restore: invoke('versions:restore'), openCopy: invoke('versions:openCopy'), remove: invoke('versions:remove') },

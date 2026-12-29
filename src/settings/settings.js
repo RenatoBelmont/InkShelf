@@ -109,6 +109,51 @@ export class SettingsView {
     );
   }
 
+  /** Settings › Atualizações: the state comes live from the main process. */
+  updateSection(paths) {
+    const line = h('div.upd-line');
+    const btns = h('div.upd-btns');
+    const bar = h('div.upd-bar', { hidden: true }, h('i'));
+    const draw = (st) => {
+      if (!st) return;
+      const v = st.version;
+      const msg = {
+        idle: 'Ainda não procurou nesta sessão.',
+        checking: 'Procurando…',
+        latest: 'Você está na versão mais nova.',
+        available: st.asset ? `Versão ${v} disponível.` : `Versão ${v} disponível para baixar no site.`,
+        downloading: `Baixando a versão ${v}… ${Math.round((st.progress || 0) * 100)}%`,
+        ready: `Versão ${v} pronta para instalar.`,
+        installing: 'Instalando…',
+        error: st.error === 'unavailable' ? 'Não foi possível ler as versões no GitHub (o repositório precisa ser público).' : st.error === 'offline' ? 'Sem conexão para procurar atualizações.' : `Erro: ${st.error}`,
+      }[st.status] || '';
+      line.replaceChildren(icon(st.status === 'latest' ? 'CircleCheck' : st.status === 'error' ? 'CircleAlert' : st.status === 'ready' ? 'Sparkles' : 'RefreshCw'), h('span', {}, msg));
+      line.dataset.status = st.status;
+      bar.hidden = st.status !== 'downloading';
+      bar.firstChild.style.width = `${Math.round((st.progress || 0) * 100)}%`;
+      const b = [];
+      if (st.status === 'available' && st.asset) b.push(h('button.btn.sm.purple', { onclick: () => window.shelf.update.download() }, icon('Download'), `Baixar (${Math.round(st.asset.size / 1048576)} MB)`));
+      if (st.status === 'available' && !st.asset) b.push(h('button.btn.sm.purple', { onclick: () => window.shelf.update.page() }, icon('ExternalLink'), 'Abrir página de download'));
+      if (st.status === 'ready') b.push(h('button.btn.sm.coral', { onclick: () => actions.installUpdate() }, icon('RotateCw'), st.kind === 'deb' ? 'Instalar agora' : 'Reiniciar e atualizar'));
+      if (st.status === 'available' || st.status === 'ready') b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.skip(v) }, 'Pular esta versão'));
+      if (!['checking', 'downloading', 'installing', 'ready', 'available'].includes(st.status)) b.push(h('button.btn.sm.raised', { onclick: () => window.shelf.update.check() }, icon('RefreshCw'), 'Procurar agora'));
+      if (st.version && st.page) b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.page() }, 'Novidades'));
+      btns.replaceChildren(...b);
+    };
+    this.offUpdate?.();
+    this.offUpdate = on('update', draw);
+    window.shelf.update.get().then(draw);
+    const how = { nsis: 'Baixa o novo instalador e atualiza ao reiniciar (ou ao sair do InkShelf).', appimage: 'Baixa o novo AppImage e troca o arquivo atual; vale ao reiniciar.', deb: 'Baixa o novo pacote .deb; instalar pede a senha do sistema.', dev: 'Indisponível na versão de desenvolvimento.', manual: 'Esta cópia não se atualiza sozinha: avisa e abre a página de download.' }[paths.updateKind] || '';
+    return this.section(
+      'Atualizações',
+      `Você usa o InkShelf ${paths.version}. As versões novas vêm das releases no GitHub.`,
+      'RefreshCw',
+      'var(--sky)',
+      this.row('Procurar atualizações automaticamente', how, this.toggle('autoUpdate')),
+      h('div.upd-box', {}, line, bar, btns),
+    );
+  }
+
   section(title, sub, ico, color, ...children) {
     return h('section.set-card', {}, h('div.set-head', {}, h('span.set-ico', { style: { background: color } }, icon(ico)), h('div', {}, h('h3', {}, title), h('p', {}, sub))), ...children);
   }
@@ -253,6 +298,7 @@ export class SettingsView {
         gList,
         h('div.row', { style: { justifyContent: 'flex-start', marginTop: '12px' } }, h('button.btn.sm.purple', { onclick: () => googleFontsModal().then(() => this.render()) }, icon('Download'), 'Procurar no Google Fonts')),
       ),
+      this.updateSection(paths),
       this.section(
         'Sobre',
         `InkShelf ${paths.version} · seus dados ficam em ${paths.userData}`,
@@ -284,6 +330,7 @@ export class SettingsView {
   }
 
   destroy() {
+    this.offUpdate?.();
     this.unsub.forEach((u) => u());
   }
 }

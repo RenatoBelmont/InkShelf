@@ -234,3 +234,57 @@
 .feat-txt b { font-size: 13.5px; font-weight: 600; }
 .feat-txt small { color: var(--muted); font-size: 12px; line-height: 1.35; }
 .feat-note { margin: 12px 2px 0; color: var(--muted); font-size: 12.5px; }
+
+/* Settings › Atualizações */
+.upd-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.upd-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.upd-line svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--sky);
+}
+.upd-line[data-status='latest'] svg {
+  color: var(--green);
+}
+.upd-line[data-status='error'] svg {
+  color: var(--coral);
+}
+.upd-line[data-status='checking'] svg {
+  animation: upd-spin 1s linear infinite;
+}
+@keyframes upd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.upd-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--card-2);
+  overflow: hidden;
+}
+.upd-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--sky);
+  transition: width 0.25s var(--ease);
+}
+.upd-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
