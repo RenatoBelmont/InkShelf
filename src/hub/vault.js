@@ -148,7 +148,7 @@ export class VaultView {
       await this.unlocked(key);
     };
     go.onclick = submit;
-    for (const i of [p1.input, p2.input, hint]) i.onkeydown = (e) => e.key === 'Enter' && submit();
+    for (const i of [p1.input, p2.input, hint]) i.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
     setTimeout(() => p1.input.focus(), 60);
     return this.card(
       'Crie o seu cofre',
@@ -178,7 +178,8 @@ export class VaultView {
       await this.unlocked(key);
     };
     go.onclick = submit;
-    p.input.onkeydown = (e) => e.key === 'Enter' && submit();
+    // not .onkeydown = …: returning false there cancels every other key
+    p.input.addEventListener('keydown', (e) => e.key === 'Enter' && submit());
     setTimeout(() => p.input.focus(), 60);
     return this.card(
       'Cofre bloqueado',
