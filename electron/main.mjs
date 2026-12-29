@@ -16,6 +16,7 @@ import { Review } from './review.mjs';
 import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
 import { Reminders } from './reminders.mjs';
+import { VaultStore } from './vault.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -525,6 +526,19 @@ async function docxPage(p) {
   ipcMain.handle('stats:focus', (_e, entry) => stats().logFocus(entry));
   ipcMain.handle('stats:goal', (_e, goal) => stats().setGoal(goal));
   app.on('will-quit', () => statsStore?.flush());
+
+  // ---------- Vault (only ciphertext reaches this process) ----------
+  let vaultStore = null;
+  const vault = () => (vaultStore ||= new VaultStore(dataDir()));
+  ipcMain.handle('vault:meta', () => vault().meta());
+  ipcMain.handle('vault:setMeta', (_e, m) => vault().setMeta(m));
+  ipcMain.handle('vault:all', () => vault().all());
+  ipcMain.handle('vault:put', (_e, id, blob) => vault().put(id, blob));
+  ipcMain.handle('vault:putMany', (_e, list) => vault().putMany(list));
+  ipcMain.handle('vault:remove', (_e, id) => vault().remove(id));
+  ipcMain.handle('vault:wipe', () => vault().wipe());
+  // keeps the open vault out of screenshots and screen sharing (Windows and macOS)
+  ipcMain.handle('vault:protect', (_e, on) => (win?.setContentProtection(!!on), true));
 
   // ---------- Version history ----------
   let versionsStore = null;

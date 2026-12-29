@@ -1,0 +1,771 @@
+/* ============ Cofre (vault): journal and secure notes ============ */
+.view.active.vault {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vault {
+  --vl-accent: var(--purple);
+  background: var(--frame);
+}
+
+/* ---- locked / setup ---- */
+.vl-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  background:
+    radial-gradient(60% 50% at 50% 0%, color-mix(in srgb, var(--purple) 16%, transparent), transparent 70%),
+    radial-gradient(50% 40% at 85% 100%, color-mix(in srgb, var(--coral) 10%, transparent), transparent 70%);
+}
+.vl-card {
+  width: min(420px, 100%);
+  background: var(--raised);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  padding: 34px 32px 26px;
+  text-align: center;
+}
+.vl-badge {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--purple), var(--coral));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--purple) 40%, transparent);
+}
+.vl-badge svg {
+  width: 30px;
+  height: 30px;
+}
+.vl-card h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 22px;
+}
+.vl-sub {
+  margin: 0 0 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.vl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.vl-form .input {
+  width: 100%;
+}
+.vl-passwrap {
+  position: relative;
+}
+.vl-passwrap .input {
+  padding-right: 44px;
+}
+.vl-eye {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.vl-eye:hover {
+  background: var(--card-2);
+  color: var(--text);
+}
+.vl-eye svg {
+  width: 17px;
+  height: 17px;
+}
+.vl-go {
+  margin-top: 6px;
+  width: 100%;
+}
+.vl-err {
+  margin: 0;
+  min-height: 18px;
+  color: var(--coral);
+  font-size: 13px;
+  font-weight: 600;
+}
+.vl-err:empty {
+  min-height: 0;
+}
+.vl-hint {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.vl-hint svg,
+.vl-fine svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--yellow);
+}
+.vl-fine {
+  margin: 16px 0 0;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.vl-forgot {
+  margin-top: 12px;
+  color: var(--text-2);
+}
+.vl-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: -2px 4px 0;
+}
+.vl-meter i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--card-2);
+  position: relative;
+  overflow: hidden;
+}
+.vl-meter i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 0;
+  border-radius: 3px;
+  background: var(--coral);
+  transition: width 0.25s var(--ease), background 0.25s;
+}
+.vl-meter[data-score='0'] i::after { width: 12%; }
+.vl-meter[data-score='1'] i::after { width: 30%; background: var(--orange); }
+.vl-meter[data-score='2'] i::after { width: 55%; background: var(--yellow); }
+.vl-meter[data-score='3'] i::after { width: 80%; background: var(--mint); }
+.vl-meter[data-score='4'] i::after { width: 100%; background: var(--green); }
+.vl-meter span {
+  min-width: 70px;
+  text-align: right;
+}
+
+/* recovery key dialog */
+.vl-recbody p {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.vl-key {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-align: center;
+  padding: 16px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 2px dashed var(--line-2);
+  user-select: all;
+  word-break: break-all;
+}
+.vl-recact {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+}
+.vl-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-weight: 600;
+}
+.vl-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--purple);
+}
+.vl-reckey {
+  font-family: var(--font-mono);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* ---- unlocked ---- */
+.vl-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.vl-topact {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.vl-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+}
+.vl-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 10px 14px;
+  border-right: 1px solid var(--line);
+  background: var(--rail);
+}
+.vl-search {
+  height: 36px;
+  width: 100%;
+  flex: none;
+}
+.vl-new {
+  flex: none;
+}
+.vl-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 -4px;
+  padding: 0 4px 6px;
+}
+.vl-group {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  margin: 10px 6px 3px;
+}
+.vl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 14px;
+  color: var(--text);
+  transition: background 0.12s;
+}
+.vl-row:hover {
+  background: var(--card-2);
+}
+.vl-row.on {
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.vl-day {
+  width: 38px;
+  flex: none;
+  text-align: center;
+  line-height: 1.05;
+}
+.vl-day b {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 18px;
+  font-weight: 600;
+}
+.vl-day span {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.vl-pin {
+  color: var(--coral);
+  flex: none;
+}
+.vl-pin svg {
+  width: 15px;
+  height: 15px;
+}
+.vl-rowtxt {
+  flex: 1;
+  min-width: 0;
+}
+.vl-rowtitle,
+.vl-rowsub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vl-rowtitle {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.vl-rowsub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.vl-moodpip svg {
+  width: 17px;
+  height: 17px;
+}
+.vl-none {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 18px 8px;
+  text-align: center;
+}
+
+/* calendar */
+.vl-cal {
+  flex: none;
+  background: var(--raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 10px 10px 10px;
+}
+.vl-calhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.vl-calhead b {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.vl-calhead .icon-btn {
+  background: transparent;
+}
+.vl-calhead .icon-btn:hover {
+  background: var(--card-2);
+}
+.vl-calgrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.vl-calgrid.wd span {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 2px 0 4px;
+}
+.vl-cday {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.vl-cday:hover {
+  background: var(--card-2);
+}
+.vl-cday.has {
+  color: var(--text);
+  background: color-mix(in srgb, var(--mood, var(--purple)) 26%, transparent);
+}
+.vl-cday.today {
+  box-shadow: inset 0 0 0 2px var(--coral);
+}
+.vl-cday.on {
+  background: var(--purple);
+  color: #fff;
+}
+.vl-cday.future {
+  opacity: 0.35;
+}
+.vl-calfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.vl-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--orange);
+  padding-right: 4px;
+}
+.vl-streak svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* main page */
+.vl-main {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vl-doc {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px clamp(20px, 6vw, 80px) 40px;
+}
+.vl-doc > * {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.vl-dochead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.vl-dochead-l {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.vl-dochead-r {
+  display: flex;
+  gap: 6px;
+}
+.vl-dochead-r .icon-btn.on {
+  color: var(--coral);
+}
+.vl-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.vl-date svg {
+  width: 18px;
+  height: 18px;
+  color: var(--purple);
+}
+.vl-moods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.vl-moodq {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.vl-mood {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: transform 0.18s var(--spring), background 0.15s, border-color 0.15s;
+}
+.vl-mood svg {
+  width: 17px;
+  height: 17px;
+  color: var(--mood);
+}
+.vl-mood:hover {
+  transform: translateY(-1px);
+  border-color: var(--mood);
+}
+.vl-mood.on {
+  background: color-mix(in srgb, var(--mood) 22%, transparent);
+  border-color: var(--mood);
+  color: var(--text);
+}
+.vl-otd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--yellow) 14%, var(--card));
+}
+.vl-otd > b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.vl-otd svg {
+  width: 16px;
+  height: 16px;
+  color: var(--orange);
+}
+.vl-otd-item {
+  border: 0;
+  background: var(--raised);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.vl-otd-item span {
+  font-weight: 700;
+  color: var(--text);
+  margin-right: 6px;
+}
+.vl-title {
+  display: block;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 28px;
+  color: var(--text);
+  padding: 8px 0 4px;
+}
+.vl-title::placeholder {
+  color: var(--line-2);
+}
+.vl-tools {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 0;
+  margin-bottom: 6px;
+  background: var(--frame);
+  border-bottom: 1px solid var(--line);
+}
+.vl-tool {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+}
+.vl-tool:hover {
+  background: var(--card-2);
+  color: var(--text);
+}
+.vl-tool.on {
+  background: color-mix(in srgb, var(--purple) 20%, transparent);
+  color: var(--text);
+}
+.vl-tool svg {
+  width: 17px;
+  height: 17px;
+}
+.vl-sep {
+  width: 1px;
+  margin: 6px 5px;
+  background: var(--line-2);
+}
+.vl-editor .vl-prose {
+  outline: none;
+  min-height: 320px;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.75;
+  color: var(--text);
+  padding-bottom: 60px;
+}
+.vl-prose p {
+  margin: 0 0 0.8em;
+}
+.vl-prose h1,
+.vl-prose h2,
+.vl-prose h3 {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1.1em 0 0.4em;
+}
+.vl-prose blockquote {
+  margin: 0.6em 0;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--purple);
+  color: var(--text-2);
+  font-style: italic;
+}
+.vl-prose mark {
+  background: color-mix(in srgb, var(--sun) 60%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.vl-prose a {
+  color: var(--sky);
+}
+.vl-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--card-2);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.vl-prose ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 4px;
+}
+.vl-prose ul[data-type='taskList'] li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.vl-prose ul[data-type='taskList'] li > label {
+  margin-top: 0.35em;
+}
+.vl-prose ul[data-type='taskList'] li > div {
+  flex: 1;
+}
+.vl-prose ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.vl-prose ul[data-type='taskList'] input {
+  accent-color: var(--purple);
+  width: 16px;
+  height: 16px;
+}
+.vl-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted);
+  font-style: italic;
+}
+.vl-foot {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.vl-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.vl-saved svg {
+  width: 14px;
+  height: 14px;
+  color: var(--green);
+}
+.vl-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  text-align: center;
+  padding: 30px;
+}
+.vl-empty > svg {
+  width: 46px;
+  height: 46px;
+  color: var(--line-2);
+}
+.vl-empty p {
+  max-width: 320px;
+  margin: 0;
+}
+
+/* small screens */
+@media (max-width: 960px) {
+  .vl-body {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}
+@media (max-height: 820px) {
+  .vl-cday {
+    aspect-ratio: auto;
+    height: 26px;
+    border-radius: 9px;
+  }
+  .vl-top {
+    padding: 8px 14px;
+  }
+  .vl-doc {
+    padding-top: 16px;
+  }
+  .vl-title {
+    font-size: 24px;
+  }
+}
+@container pane (max-width: 720px) {
+  .vl-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .vl-side {
+    max-height: 40%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}

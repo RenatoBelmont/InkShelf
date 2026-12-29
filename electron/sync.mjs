@@ -374,7 +374,7 @@ export class Sync {
     this.library.store.flush?.();
     this.settings.flush?.();
     this.stats().flush?.();
-    for (const f of ['library.json', 'settings.json', 'reading-stats.json', 'review.json', 'kindle.json', 'annotations', 'versions']) add(f);
+    for (const f of ['library.json', 'settings.json', 'reading-stats.json', 'review.json', 'kindle.json', 'annotations', 'versions', 'vault']) add(f);
     try {
       for (const f of fs.readdirSync(path.join(this.dataDir, 'covers'))) if (f.startsWith('custom')) add(path.join('covers', f));
     } catch { /* no covers */ }

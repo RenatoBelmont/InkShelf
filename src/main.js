@@ -5,6 +5,7 @@ import './styles/reader.css';
 import './styles/editor.css';
 import './styles/settings.css';
 import './styles/story.css';
+import './styles/vault.css';
 
 import { h, icon, confirm, toast, pathUtil, closeMenu, showMenu } from './ui/ui.js';
 import { state, emit, on, setSetting, effectiveDark } from './lib/state.js';
@@ -57,6 +58,7 @@ function buildShell() {
     railBtn('fav', 'Favoritos', icon('Star'), () => showHubFilter('fav')),
     railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),
     railBtn('docs', 'Documentos', icon('FileText'), () => showHubFilter('docs')),
+    railBtn('vault', 'Cofre: diário e notas seguras', icon('LockKeyhole'), () => actions.openVault()),
     railBtn('bills', 'Contas: boletos, faturas e comprovantes', icon('Receipt'), () => showHubFilter('bills')),
     railBtn('stats', 'Painel de leitura', icon('ChartNoAxesColumnIncreasing'), () => showHubFilter('stats')),
     railBtn('notebook', 'Caderno de destaques', icon('Highlighter'), () => showHubFilter('notebook')),
@@ -102,18 +104,19 @@ function showHubFilter(f) {
   updateRail(f);
 }
 function updateRail(f) {
-  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : (active?.kind === 'settings' && b.dataset.id === 'settings') || (active?.kind === 'pdftools' && b.dataset.id === 'pdftools')));
+  els.rail.querySelectorAll('.rail-btn').forEach((b) => b.classList.toggle('active', active?.kind === 'hub' ? b.dataset.id === ({ review: 'notebook' }[f ?? state.hubFilter] ?? f ?? state.hubFilter ?? 'all') : (active?.kind === 'settings' && b.dataset.id === 'settings') || (active?.kind === 'pdftools' && b.dataset.id === 'pdftools') || (active?.kind === 'vault' && b.dataset.id === 'vault')));
   if (f) state.hubFilter = f;
 }
 
 /** Hides the buttons of features turned off in Settings › Recursos. */
-const RAIL_FEATURE = { bills: 'bills', stats: 'stats', notebook: 'notebook', find: 'find', pdftools: 'pdftools' };
+const RAIL_FEATURE = { vault: 'vault', bills: 'bills', stats: 'stats', notebook: 'notebook', find: 'find', pdftools: 'pdftools' };
 function applyFeatures() {
   els.rail.querySelectorAll('.rail-btn').forEach((b) => {
     const f = RAIL_FEATURE[b.dataset.id];
     b.hidden = !!f && !feat(f);
   });
   if (split && !feat('split')) unsplit();
+  if (!feat('vault')) for (const t of tabs.filter((x) => x.kind === 'vault')) closeTab(t, { force: true });
 }
 
 // ---------------- tabs ----------------
@@ -130,7 +133,7 @@ function renderTabEl(tab) {
     return;
   }
   el.replaceChildren(
-    tab.kind === 'settings' ? icon('Settings') : tab.kind === 'compare' ? icon('GitCompare') : tab.kind === 'pdftools' ? icon('Layers') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
+    tab.kind === 'settings' ? icon('Settings') : tab.kind === 'compare' ? icon('GitCompare') : tab.kind === 'pdftools' ? icon('Layers') : tab.kind === 'vault' ? icon('LockKeyhole') : h('span.dot', { style: { background: tabDot(tab.kind) } }),
     h('span.tab-title', {}, tab.title),
     h('button.tab-close', { title: 'Fechar (Ctrl+W)', onclick: (e) => (e.stopPropagation(), closeTab(tab)) }, icon('X')),
   );
@@ -457,6 +460,19 @@ actions.openPdfTools = async (paths = []) => {
     activate(tab);
     if (paths.length) await tab.inst.addFiles(paths);
   }
+  return tab;
+};
+
+/** The vault (one tab); it opens locked. */
+actions.openVault = async () => {
+  let tab = tabs.find((t) => t.kind === 'vault');
+  if (!tab) {
+    const { VaultView } = await import('./hub/vault.js');
+    tab = addTab('vault', { title: 'Cofre' });
+    tab.inst = new VaultView(tab.view);
+    activate(tab);
+    await tab.inst.load();
+  } else activate(tab);
   return tab;
 };
 
