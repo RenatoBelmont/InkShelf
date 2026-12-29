@@ -1519,11 +1519,19 @@ body.dragging-item .chip.shelf-chip, body.dragging-item .chip.shelf-add { animat
 .pt-cell { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; cursor: pointer; transition: background 0.15s, opacity 0.15s; }
 .pt-cell:hover { background: var(--card); }
 .pt-cell.sel { background: color-mix(in srgb, var(--purple) 16%, transparent); box-shadow: inset 0 0 0 2px var(--purple); }
+.pt-cell.part { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--purple) 45%, transparent); }
+.pt-cell.pt-stack .pt-thumb img { box-shadow: 0 0 0 1px var(--line-2), 5px 5px 0 -1px var(--card-2), 5px 5px 0 0 var(--line-2), 10px 10px 0 -1px var(--card-2), 10px 10px 0 0 var(--line-2); max-width: calc(100% - 14px); max-height: calc(100% - 14px); }
+.pt-cell.pt-stack .pt-thumb.sideways img { max-width: 170px; max-height: 118px; }
+.pt-open { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border: 0; border-radius: 999px; background: var(--card-2); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.pt-open:hover { background: var(--purple); color: #fff; }
+.pt-open svg, .pt-fold svg { width: 14px; height: 14px; }
+.pt-fold { display: grid; place-items: center; width: 22px; height: 22px; flex: none; margin-right: -6px; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; }
+.pt-fold:hover { background: var(--purple); color: #fff; }
 .pt-cell.ghost { opacity: 0.35; }
 .pt-cell.ins-before::before, .pt-cell.ins-after::after { content: ''; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--purple); }
 .pt-cell.ins-before::before { left: -9px; }
 .pt-cell.ins-after::after { right: -9px; }
-.pt-thumb { position: relative; height: 190px; display: grid; place-items: center; overflow: hidden; }
+.pt-thumb { position: relative; height: 190px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
 .pt-thumb img { max-width: 100%; max-height: 100%; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); background: #fff; transition: transform 0.25s var(--ease); }
 .pt-thumb.sideways img { max-width: 190px; max-height: 134px; }
 .pt-thumb:not(:has(img))::before { content: ''; width: 70%; height: 85%; border-radius: 4px; background: var(--card-2); }

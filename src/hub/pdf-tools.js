@@ -1,6 +1,7 @@
 import { h, icon, toast, confirm, pathUtil, fmtSize, showMenu } from '../ui/ui.js';
 import { pdfjsLib, PDF_OPTIONS } from '../lib/pdf.js';
 import { actions } from '../lib/actions.js';
+import { state, setSetting } from '../lib/state.js';
 
 /**
  * PDF tools: one screen where pages from any number of PDFs and images are
@@ -33,7 +34,9 @@ export class PdfTools {
     this.sources = new Map(); // id -> { id, name, path, kind, bytes, doc, url, w, h, color }
     this.pages = []; // { key, src, index, rot }
     this.sel = new Set();
-    this.anchor = null;
+    this.anchor = null; // the pages of the last cell clicked, for Shift+click
+    this.collapsed = new Set(); // sources shown as one stack instead of page by page
+    this.groups = []; // what each cell of the grid holds: { pages, start, stack }
     this.undo = [];
     this.redo = [];
     this.thumbs = new Map(); // key -> rendered (canvas data url)
@@ -50,12 +53,14 @@ export class PdfTools {
     this.selInfo = h('span.pt-selinfo');
     this.btnUndo = tb('Undo2', '', () => this.doUndo(), { title: 'Desfazer (Ctrl+Z)' });
     this.btnRedo = tb('Redo2', '', () => this.doRedo(), { title: 'Refazer (Ctrl+Y)' });
+    this.btnFold = tb('ChevronsDownUp', 'Recolher', () => this.foldAll());
     this.top = h(
       'div.pt-top',
       {},
       h('div.pt-title', {}, icon('Layers'), h('b', {}, 'Ferramentas de PDF')),
       h('div.pt-group', {}, tb('FilePlus2', 'Adicionar PDF ou imagens', () => this.pickFiles())),
       h('div.pt-group', {}, this.btnUndo, this.btnRedo),
+      (this.foldGroup = h('div.pt-group', {}, this.btnFold)),
       h(
         'div.pt-group.pt-pageops',
         {},
@@ -170,6 +175,7 @@ export class PdfTools {
     for (const p of ok) {
       try {
         const src = await this.loadSource(p);
+        if (src.kind === 'pdf' && state.settings.pdftoolsFold) this.collapsed.add(src.id);
         if (src.kind === 'pdf') for (let i = 0; i < src.count; i++) added.push({ key: uid(), src: src.id, index: i, rot: 0 });
         else added.push({ key: uid(), src: src.id, index: null, rot: 0 });
       } catch (e) {
@@ -217,39 +223,86 @@ export class PdfTools {
     this.files.replaceChildren(
       ...[...used.entries()].map(([id, n]) => {
         const s = this.sources.get(id);
-        return h('span.pt-file', { title: s.path, onclick: () => this.selectSource(id) }, h('i', { style: { background: s.color } }), s.name, h('small', {}, `${n} ${n === 1 ? 'pág.' : 'págs.'}`));
+        return h('span.pt-file', { title: s.path, onclick: () => this.selectSource(id) }, h('i', { style: { background: s.color } }), s.name, h('small', {}, `${n} ${n === 1 ? 'pág.' : 'págs.'}`), n > 1 ? this.foldButton(id) : null);
       }),
     );
-    this.grid.replaceChildren(...this.pages.map((p, i) => this.cell(p, i)));
+    this.groups = this.group();
+    this.grid.replaceChildren(...this.groups.map((g) => this.cell(g)));
     this.grid.querySelectorAll('.pt-cell').forEach((c) => this.io.observe(c));
     this.updateBar();
   }
 
-  cell(p, i) {
+  // ---------------------------------------------------------------- collapsed files
+  /**
+   * The cells to show. A collapsed file becomes one stack for each run of its pages that
+   * are together, so the order on screen is always the order of the PDF being made.
+   */
+  group() {
+    const out = [];
+    this.pages.forEach((p, i) => {
+      const last = out[out.length - 1];
+      if (last && this.collapsed.has(p.src) && last.pages[0].src === p.src) last.pages.push(p);
+      else out.push({ pages: [p], start: i });
+    });
+    for (const g of out) g.stack = g.pages.length > 1;
+    return out;
+  }
+  /** Files with more than one page: the ones that can be collapsed. */
+  foldable() {
+    const n = new Map();
+    for (const p of this.pages) n.set(p.src, (n.get(p.src) || 0) + 1);
+    return [...n].filter(([, c]) => c > 1).map(([id]) => id);
+  }
+  fold(id, on = !this.collapsed.has(id)) {
+    this.collapsed[on ? 'add' : 'delete'](id);
+    this.paint();
+    const g = this.groups.findIndex((x) => x.pages[0].src === id);
+    this.grid.children[g]?.scrollIntoView({ block: 'nearest' });
+  }
+  /** Collapses every file, or expands them when all are collapsed; files added later follow it. */
+  foldAll() {
+    const ids = this.foldable();
+    if (!ids.length) return;
+    const on = !ids.every((id) => this.collapsed.has(id));
+    ids.forEach((id) => this.collapsed[on ? 'add' : 'delete'](id));
+    setSetting({ pdftoolsFold: on });
+    this.paint();
+    this.main.scrollTop = 0;
+  }
+  foldButton(id) {
+    const on = this.collapsed.has(id);
+    return h('button.pt-fold', { title: on ? 'Expandir as páginas' : 'Recolher as páginas', 'aria-expanded': String(!on), onclick: (e) => (e.stopPropagation(), this.fold(id)) }, icon(on ? 'ChevronsUpDown' : 'ChevronsDownUp'));
+  }
+
+  cell(g) {
+    const p = g.pages[0];
+    const keys = g.pages.map((x) => x.key);
     const s = this.sources.get(p.src);
     const holder = h('div.pt-thumb');
     const c = h(
       'div.pt-cell',
       {
         dataset: { key: p.key },
-        class: this.sel.has(p.key) ? 'sel' : '',
+        class: g.stack ? 'pt-stack' : '',
         draggable: 'true',
-        onclick: (e) => this.clickCell(e, p.key),
-        ondblclick: () => this.preview(p),
+        onclick: (e) => this.clickCell(e, keys),
+        ondblclick: () => (g.stack ? this.fold(p.src, false) : this.preview(p)),
       },
       holder,
-      h('div.pt-tag', {}, h('i', { style: { background: s.color } }), h('b', {}, i + 1), h('small', {}, s.kind === 'pdf' ? `${short(s.name)} · p. ${p.index + 1}` : short(s.name))),
+      g.stack ? h('button.pt-open', { title: 'Mostrar as páginas (clique duplo)', onclick: (e) => (e.stopPropagation(), this.fold(p.src, false)) }, icon('ChevronsUpDown'), `${keys.length} páginas`) : null,
+      h('div.pt-tag', {}, h('i', { style: { background: s.color } }), h('b', {}, g.stack ? `${g.start + 1}–${g.start + keys.length}` : g.start + 1), h('small', { title: s.name }, g.stack ? short(s.name) : s.kind === 'pdf' ? `${short(s.name)} · p. ${p.index + 1}` : short(s.name))),
       h(
         'div.pt-hover',
         {},
-        h('button', { title: 'Girar', onclick: (e) => (e.stopPropagation(), this.rotate(90, [p.key])) }, icon('RotateCw')),
-        h('button', { title: 'Remover', onclick: (e) => (e.stopPropagation(), this.remove([p.key])) }, icon('Trash2')),
+        h('button', { title: g.stack ? 'Girar todas' : 'Girar', onclick: (e) => (e.stopPropagation(), this.rotate(90, keys)) }, icon('RotateCw')),
+        h('button', { title: g.stack ? 'Remover todas' : 'Remover', onclick: (e) => (e.stopPropagation(), this.remove(keys)) }, icon('Trash2')),
       ),
     );
-    c.addEventListener('dragstart', (e) => this.dragStart(e, p.key));
+    c.addEventListener('dragstart', (e) => this.dragStart(e, keys));
     const cached = this.thumbs.get(thumbKey(p));
     if (cached) this.fillThumb(holder, cached, p);
     this.paintWatermark(holder);
+    this.markSel(c, g);
     return c;
   }
 
@@ -317,31 +370,43 @@ export class PdfTools {
     const total = this.pages.length;
     this.selInfo.textContent = total ? (n ? `${n} de ${total} ${total === 1 ? 'página selecionada' : 'páginas selecionadas'}` : `${total} ${total === 1 ? 'página' : 'páginas'} · clique para selecionar`) : '';
     this.top.querySelector('.pt-pageops').classList.toggle('disabled', !total);
+    const files = this.foldable();
+    const folded = files.length > 0 && files.every((id) => this.collapsed.has(id));
+    this.foldGroup.classList.toggle('disabled', !files.length);
+    this.btnFold.title = folded ? 'Expandir todos os arquivos em páginas' : 'Recolher cada arquivo num só item';
+    this.btnFold.replaceChildren(icon(folded ? 'ChevronsUpDown' : 'ChevronsDownUp'), h('span', {}, folded ? 'Expandir' : 'Recolher'));
     this.btnUndo.disabled = !this.undo.length;
     this.btnRedo.disabled = !this.redo.length;
   }
 
   // ---------------------------------------------------------------- selection
-  clickCell(e, key) {
+  /** `cell`: the keys of the cell clicked (one page, or all those of a stack). */
+  clickCell(e, cell) {
     const keys = this.pages.map((p) => p.key);
+    const all = cell.every((k) => this.sel.has(k));
     if (e.shiftKey && this.anchor) {
-      const [a, b] = [keys.indexOf(this.anchor), keys.indexOf(key)].sort((x, y) => x - y);
+      const at = [...this.anchor, ...cell].map((k) => keys.indexOf(k)).filter((i) => i >= 0);
       if (!(e.ctrlKey || e.metaKey)) this.sel.clear();
-      keys.slice(a, b + 1).forEach((k) => this.sel.add(k));
+      keys.slice(Math.min(...at), Math.max(...at) + 1).forEach((k) => this.sel.add(k));
     } else if (e.ctrlKey || e.metaKey) {
-      this.sel.has(key) ? this.sel.delete(key) : this.sel.add(key);
-      this.anchor = key;
+      cell.forEach((k) => this.sel[all ? 'delete' : 'add'](k));
+      this.anchor = cell;
     } else {
-      const only = this.sel.size === 1 && this.sel.has(key);
-      this.sel.clear();
-      if (!only) this.sel.add(key);
-      this.anchor = key;
+      const only = all && this.sel.size === cell.length;
+      this.sel = new Set(only ? [] : cell);
+      this.anchor = cell;
     }
     this.paintSel();
   }
   paintSel() {
-    this.grid.querySelectorAll('.pt-cell').forEach((c) => c.classList.toggle('sel', this.sel.has(c.dataset.key)));
+    [...this.grid.children].forEach((c, i) => this.markSel(c, this.groups[i]));
     this.updateBar();
+  }
+  /** A stack with only some of its pages selected gets its own look. */
+  markSel(c, g) {
+    const n = g.pages.filter((p) => this.sel.has(p.key)).length;
+    c.classList.toggle('sel', n === g.pages.length);
+    c.classList.toggle('part', n > 0 && n < g.pages.length);
   }
   selectSource(id) {
     this.sel = new Set(this.pages.filter((p) => p.src === id).map((p) => p.key));
@@ -405,9 +470,11 @@ export class PdfTools {
     if (!ks.size) return;
     this.snapshot();
     const out = [];
-    for (const p of this.pages) {
-      out.push(p);
-      if (ks.has(p.key)) out.push({ ...p, key: uid() });
+    // a page is followed by its copy; a whole stack, by a copy of the whole stack
+    for (const g of this.groups) {
+      const copy = g.pages.filter((p) => ks.has(p.key));
+      if (copy.length === g.pages.length) out.push(...g.pages, ...copy.map((p) => ({ ...p, key: uid() })));
+      else for (const p of g.pages) out.push(p, ...(ks.has(p.key) ? [{ ...p, key: uid() }] : []));
     }
     this.pages = out;
     this.dirty = true;
@@ -431,9 +498,9 @@ export class PdfTools {
   }
 
   // ---------------------------------------------------------------- drag to reorder (and files dropped in)
-  dragStart(e, key) {
-    if (!this.sel.has(key)) {
-      this.sel = new Set([key]);
+  dragStart(e, cell) {
+    if (!cell.every((k) => this.sel.has(k))) {
+      this.sel = new Set(cell);
       this.paintSel();
     }
     this.dragging = [...this.sel];
@@ -441,6 +508,7 @@ export class PdfTools {
     e.dataTransfer.setData('text/x-pt-pages', '1');
     requestAnimationFrame(() => this.dragging?.forEach((k) => this.grid.querySelector(`.pt-cell[data-key="${k}"]`)?.classList.add('ghost')));
   }
+  /** The cell a drop goes before (the number of cells = at the end). */
   dropIndex(e) {
     const cells = [...this.grid.querySelectorAll('.pt-cell')];
     let best = cells.length;
@@ -488,7 +556,7 @@ export class PdfTools {
     this.root.addEventListener('drop', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const at = this.pages.length ? this.dropIndex(e) : null;
+      const at = this.pages.length ? this.groups[this.dropIndex(e)]?.start ?? this.pages.length : null;
       this.root.classList.remove('drop-files');
       this.showMarker(null);
       if (this.dragging) {
