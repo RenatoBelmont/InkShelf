@@ -1,6 +1,6 @@
 {
   "name": "inkshelf",
-  "version": "1.0.26",
+  "version": "1.0.27",
   "description": "InkShelf — estante, leitor e editor de textos",
   "main": "electron/main.mjs",
   "desktopName": "inkshelf.desktop",
