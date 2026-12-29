@@ -35,3 +35,4 @@ jobs:
           files: |
             release/InkShelf-*.AppImage
             release/InkShelf_*.deb
+            release/update-linux.json

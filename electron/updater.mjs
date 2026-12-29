@@ -14,7 +14,11 @@ import { app, net, shell } from 'electron';
  * - and installs only when the user agrees (or, on Windows, when InkShelf quits).
  */
 export const REPO = 'RenatoBelmont/inkshelf';
-const FEED = process.env.INKSHELF_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
+// each release carries update-windows.json / update-linux.json (build/update-manifest.cjs)
+const FILES = process.env.INKSHELF_UPDATE_FEED || `https://github.com/${REPO}/releases/latest/download`;
+// only for releases without that file: the API takes 60 requests an hour per network, a limit that
+// everyone behind the same connection (an office, for one) shares
+const API = process.env.INKSHELF_UPDATE_API || `https://api.github.com/repos/${REPO}/releases/latest`;
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 
 /** -1, 0 or 1, comparing "1.0.9" and "v1.0.10" by number. */
@@ -71,22 +75,41 @@ export class Updater {
     this.timer = setInterval(tick, 6 * 60 * 60 * 1000);
   }
 
+  /** The newest release as its update file tells it, or null when the release has none. */
+  async fromManifest() {
+    const os = { win32: 'windows', linux: 'linux' }[process.platform];
+    if (!os) return null;
+    const r = await net.fetch(`${FILES}/update-${os}.json`, { cache: 'no-store' });
+    if (r.status === 404) return null;
+    if (r.status === 403) throw new Error('blocked');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const m = await r.json();
+    return { tag_name: m.version, assets: m.files.map((f) => ({ name: f.name, size: f.size, digest: 'sha256:' + f.sha256, browser_download_url: `${FILES}/${encodeURIComponent(f.name)}` })) };
+  }
+  async fromApi() {
+    const r = await net.fetch(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'InkShelf-Updater' } });
+    if (r.status === 404) throw new Error('unavailable');
+    if (r.status === 403 || r.status === 429) throw new Error(r.headers.get('x-ratelimit-remaining') === '0' || r.status === 429 ? 'limit' : 'blocked');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
   async check({ auto = false } = {}) {
     if (['checking', 'downloading', 'installing'].includes(this.state.status)) return this.state;
     if (this.state.status === 'ready') return this.state;
     this.set({ status: 'checking', error: null, checkedAt: Date.now() });
     let rel;
     try {
-      const r = await net.fetch(FEED, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'InkShelf-Updater' } });
-      if (r.status === 404) return this.set({ status: 'error', error: 'unavailable' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      rel = await r.json();
+      rel = (await this.fromManifest()) || (await this.fromApi());
     } catch (e) {
-      return this.set({ status: 'error', error: auto ? 'offline' : String(e?.message || e) });
+      const m = String(e?.message || e);
+      return this.set({ status: 'error', error: /^(limit|unavailable|blocked)$/.test(m) ? m : auto || /ERR_(INTERNET|NAME|CONNECTION|NETWORK|PROXY|TIMED)/.test(m) ? 'offline' : m });
     }
     const version = String(rel.tag_name || '').replace(/^v/, '');
     if (!version || rel.draft || rel.prerelease || cmpVersion(version, app.getVersion()) <= 0) return this.set({ status: 'latest', version: null });
     const asset = pickAsset(rel.assets || [], this.kind);
+    // published, but its installers are still being built
+    if (!asset && ['nsis', 'appimage', 'deb'].includes(this.kind)) return this.set({ status: 'latest', version: null });
     const skipped = auto && this.settings.get('skipVersion') === version;
     this.set({ status: skipped ? 'latest' : 'available', version, notes: String(rel.body || '').slice(0, 4000), page: rel.html_url || RELEASES_PAGE, asset: asset ? { name: asset.name, size: asset.size } : null });
     this.asset = asset;

@@ -125,7 +125,12 @@ export class SettingsView {
         downloading: `Baixando a versão ${v}… ${Math.round((st.progress || 0) * 100)}%`,
         ready: `Versão ${v} pronta para instalar.`,
         installing: 'Instalando…',
-        error: st.error === 'unavailable' ? 'Não foi possível ler as versões no GitHub (o repositório precisa ser público).' : st.error === 'offline' ? 'Sem conexão para procurar atualizações.' : `Erro: ${st.error}`,
+        error: {
+          unavailable: 'Não foi possível ler as versões no GitHub (o repositório precisa ser público).',
+          offline: 'Sem conexão para procurar atualizações.',
+          limit: 'O GitHub limitou as consultas desta rede. Tente de novo em até uma hora ou baixe pelo site.',
+          blocked: 'Esta rede bloqueou a consulta ao GitHub. Tente em outra rede ou baixe pelo site.',
+        }[st.error] || `Erro: ${st.error}`,
       }[st.status] || '';
       line.replaceChildren(icon(st.status === 'latest' ? 'CircleCheck' : st.status === 'error' ? 'CircleAlert' : st.status === 'ready' ? 'Sparkles' : 'RefreshCw'), h('span', {}, msg));
       line.dataset.status = st.status;
@@ -137,7 +142,8 @@ export class SettingsView {
       if (st.status === 'ready') b.push(h('button.btn.sm.coral', { onclick: () => actions.installUpdate() }, icon('RotateCw'), st.kind === 'deb' ? 'Instalar agora' : 'Reiniciar e atualizar'));
       if (st.status === 'available' || st.status === 'ready') b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.skip(v) }, 'Pular esta versão'));
       if (!['checking', 'downloading', 'installing', 'ready', 'available'].includes(st.status)) b.push(h('button.btn.sm.raised', { onclick: () => window.shelf.update.check() }, icon('RefreshCw'), 'Procurar agora'));
-      if (st.version && st.page) b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.page() }, 'Novidades'));
+      if (st.status === 'error') b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.page() }, icon('ExternalLink'), 'Abrir página de download'));
+      else if (st.version && st.page) b.push(h('button.btn.sm.ghost', { onclick: () => window.shelf.update.page() }, 'Novidades'));
       btns.replaceChildren(...b);
     };
     this.offUpdate?.();

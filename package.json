@@ -8,8 +8,8 @@
     "dev": "vite --config vite.config.mjs",
     "build:renderer": "vite build --config vite.config.mjs",
     "start": "npm run build:renderer && electron . --no-sandbox",
-    "dist:win": "npm run build:renderer && node build/build-win.cjs",
-    "dist:linux": "npm run build:renderer && electron-builder --linux AppImage deb --x64 --publish never"
+    "dist:win": "npm run build:renderer && node build/build-win.cjs && node build/update-manifest.cjs windows",
+    "dist:linux": "npm run build:renderer && electron-builder --linux AppImage deb --x64 --publish never && node build/update-manifest.cjs linux"
   },
   "keywords": [],
   "author": "InkShelf",
