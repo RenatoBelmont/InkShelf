@@ -38,7 +38,7 @@ export function defaultPage() {
 
 /** Page geometry in mm and px. */
 export function metrics(p) {
-  const paper = PAPERS[p.size] || PAPERS.a4;
+  const paper = p.paper || PAPERS[p.size] || PAPERS.a4;
   const land = p.orient === 'landscape';
   const wmm = land ? paper.h : paper.w;
   const hmm = land ? paper.w : paper.h;
@@ -128,22 +128,35 @@ export function docxOptions(p, esc) {
  * Prepares the HTML for PDF and print: splits it at page breaks into column
  * sections, and converts free images' positions (which in the editor include
  * the page margins and the gaps between sheets) to the printed flow.
+ * Without a page layout (p null) the editor is one long sheet: secTops has where
+ * each section starts in it, and free images move to the section they are in.
  */
-export function htmlForPrint(html, p) {
-  const m = metrics(p);
+export function htmlForPrint(html, p, secTops = null) {
+  const m = p && metrics(p);
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
-  const row = m.contentH + m.pb + SHEET_GAP + m.pt;
   // printers ignore a page break inside columns: each break starts a new section instead
   const secs = [doc.createElement('section')];
   for (const n of [...doc.body.childNodes]) {
     if (n.nodeType === 1 && n.classList.contains('pg-break')) secs.push(doc.createElement('section'));
     else secs.at(-1).append(n);
   }
-  secs.forEach((sec) => sec.classList.add('doc-sec'));
+  secs.forEach((sec) => {
+    sec.classList.add('doc-sec');
+    if (!m && secTops) sec.style.position = 'relative';
+  });
   doc.body.replaceChildren(...secs.filter((sec, i) => sec.childNodes.length || i === 0));
   doc.querySelectorAll('[data-layout="free"]').forEach((img) => {
     const x = parseFloat(img.getAttribute('data-x')) || 0;
     const y = parseFloat(img.getAttribute('data-y')) || 0;
+    if (!m) {
+      if (!secTops) return;
+      const k = Math.max(0, secTops.findLastIndex((t) => t <= y + 1));
+      if (!secs[k]) return;
+      secs[k].append(img);
+      img.style.top = Math.round(y - secTops[k]) + 'px';
+      return;
+    }
+    const row = m.contentH + m.pb + SHEET_GAP + m.pt;
     const k = Math.max(0, Math.floor((y - m.pt + m.pb + SHEET_GAP / 2) / row));
     const px = x - m.pl;
     const py = y - m.pt - k * (m.pb + SHEET_GAP + m.pt);

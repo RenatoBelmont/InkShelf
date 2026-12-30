@@ -1,3 +1,4 @@
+import { lookCss } from './image-look.js';
 import { h, icon, modal, toast, pathUtil } from '../ui/ui.js';
 import { staticSvgSrc } from './chart-kit.js';
 import { endnotesHtml } from './footnotes.js';
@@ -126,12 +127,14 @@ async function chapterXhtml(ed, ch, images) {
       img.remove();
       continue;
     }
+    const look = lookCss(img.getAttribute('data-look'));
     for (const a of [...img.attributes]) if (!['width', 'alt'].includes(a.name)) img.removeAttribute(a.name);
     img.setAttribute('src', '../images/' + name);
     if (!img.hasAttribute('alt')) img.setAttribute('alt', '');
     const wpx = Number(img.getAttribute('width'));
     img.removeAttribute('width');
-    if (wpx) img.setAttribute('style', `width:${Math.min(100, Math.round((wpx / 680) * 100))}%`);
+    const st = [wpx ? `width:${Math.min(100, Math.round((wpx / 680) * 100))}%` : '', look].filter(Boolean).join(';');
+    if (st) img.setAttribute('style', st);
   }
   for (const fig of doc.querySelectorAll('figure.img-fig')) {
     for (const a of [...fig.attributes]) fig.removeAttribute(a.name);

@@ -86,8 +86,10 @@ function makeTurndown(docPath) {
       const alt = (node.getAttribute('alt') || '').replace(/[[\]]/g, '');
       const width = node.getAttribute('width') || node.style?.width?.replace('px', '');
       const layout = node.getAttribute('data-layout');
-      if (width || layout) {
+      const look = node.getAttribute('data-look');
+      if (width || layout || look) {
         let extra = layout ? ` data-layout="${layout}"` : '';
+        if (look) extra += ` data-look="${look.replace(/"/g, '&quot;')}"`;
         if (layout === 'free') extra += ` data-x="${node.getAttribute('data-x') || 0}" data-y="${node.getAttribute('data-y') || 0}"`;
         return `<img src="${src}" alt="${alt}"${width ? ` width="${parseInt(width, 10)}"` : ''}${extra}>`;
       }
@@ -102,7 +104,7 @@ function makeTurndown(docPath) {
       const at = (el, name, as = name) => (el.getAttribute(name) ? ` ${as}="${el.getAttribute(name).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : '');
       const img = node.querySelector('img');
       const cap = node.querySelector('figcaption').innerHTML.replace(/\n/g, ' ');
-      return `\n\n<figure class="img-fig"${at(node, 'data-layout')}${at(node, 'data-x')}${at(node, 'data-y')}><img src="${srcFor(img.getAttribute('src') || '')}"${at(img, 'alt')}${at(img, 'width')}><figcaption>${cap}</figcaption></figure>\n\n`;
+      return `\n\n<figure class="img-fig"${at(node, 'data-layout')}${at(node, 'data-x')}${at(node, 'data-y')}><img src="${srcFor(img.getAttribute('src') || '')}"${at(img, 'alt')}${at(img, 'width')}${at(img, 'data-look')}><figcaption>${cap}</figcaption></figure>\n\n`;
     },
   });
   // footnotes become [^n] here; htmlToMd appends their definitions

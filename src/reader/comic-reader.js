@@ -611,7 +611,7 @@ export class ComicReader extends ReaderBase {
       toast('Escolha as páginas. Ex.: 1-5, 8', 'info');
       return null;
     }
-    const imgs = [];
+    const pics = [];
     for (let k = 0; k < list.length; k++) {
       const r = await window.shelf.comic.page(this.path, list[k]);
       const b64 = await new Promise((res) => {
@@ -619,12 +619,10 @@ export class ComicReader extends ReaderBase {
         fr.onload = () => res(fr.result);
         fr.readAsDataURL(new Blob([r.data], { type: r.mime }));
       });
-      imgs.push(`<div class="pg"><img src="${b64}"></div>`);
+      pics.push(b64);
       progress?.(k + 1, list.length);
     }
-    return {
-      html: `<!doctype html><html><head><style>@page{margin:8mm}body{margin:0}.pg{page-break-after:always;height:calc(100vh - 1px);display:flex;align-items:center;justify-content:center}.pg:last-child{page-break-after:auto}img{max-width:100%;max-height:100%}</style></head><body>${imgs.join('')}</body></html>`,
-    };
+    return { pics };
   }
 
   // nothing to search or highlight in pictures

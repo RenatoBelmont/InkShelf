@@ -279,7 +279,7 @@ export class ReaderBase {
 
   /**
    * Asks what to print (whole book, current page or chapter, a page range),
-   * then hands the pages to the system print dialog. Readers implement
+   * then opens the print window with them. Readers implement
    * printScopes() and printHtml(scope, onProgress).
    */
   async printDialog() {
@@ -300,7 +300,7 @@ export class ReaderBase {
       pick = id;
       rows.forEach((r) => (r.querySelector('input').checked = r.dataset.id === id));
     };
-    const body = h('div.print-opts', {}, rows, scopes.some((sc) => sc.id === 'range') ? range : null, h('p.print-note', {}, 'Em seguida abre a janela de impressão do sistema, onde você escolhe a impressora e o número de cópias.'));
+    const body = h('div.print-opts', {}, rows, scopes.some((sc) => sc.id === 'range') ? range : null, h('p.print-note', {}, 'Em seguida você vê a prévia e escolhe a impressora, o papel, as margens e as cópias.'));
     this.printAsking = true;
     const ok = await modal({ title: 'Imprimir', icon: 'Printer', body, actions: [{ label: 'Cancelar', value: null }, { label: 'Continuar', primary: true, value: 'ok', icon: 'Printer' }] });
     this.printAsking = false;
@@ -312,9 +312,16 @@ export class ReaderBase {
       const doc = await this.printHtml(scope, (done, total) => note && (note.lastChild.textContent = `Preparando a impressão… ${done} de ${total}`));
       if (!doc) return;
       note?.remove?.();
-      const r = await window.shelf.exporter.print(doc.html, doc.opts || {});
-      if (r === 'printed') toast('Enviado para a impressora');
-      else if (r !== 'cancelled') toast('Não foi possível imprimir: ' + String(r).replace(/^failed: /, ''), 'err', 5000);
+      const { openPrintDialog, picturesHtml, withGeo, nearestPaper } = await import('../lib/print-dialog.js');
+      const near = doc.size && nearestPaper(doc.size.w, doc.size.h);
+      await openPrintDialog({
+        title: this.title,
+        header: false,
+        docSize: near?.docSize,
+        // pictures of pages already have their margins
+        base: doc.pics ? { size: near?.size, orient: near?.orient, margins: Array(4).fill(near ? 0 : 10) } : {},
+        build: (geo) => (doc.pics ? picturesHtml(doc.pics, geo, this.title) : withGeo(doc.html, geo)),
+      });
     } catch (e) {
       console.error(e);
       toast('Não foi possível imprimir: ' + (e?.message || e), 'err', 5000);

@@ -735,47 +735,55 @@ async function docxPage(p) {
   ipcMain.handle('gfonts:remove', (_e, family) => gfonts.remove(family));
 
   // ---------- Export ----------
-  ipcMain.handle('export:pdf', async (_e, html, outPath, opts = {}) => {
-    const token = `${Date.now()}.html`;
+  /** Loads a page in a hidden window, runs fn on it and closes it. */
+  const onPage = async (html, fn, parent) => {
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2)}.html`;
     exportPages.set(token, html);
-    const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-    try {
-      await w.loadURL(`app://inkshelf/__export/${token}`);
-      await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
-      await new Promise((r) => setTimeout(r, 400));
-      // a document with a page layout brings its own @page size, margins, header and footer
-      const pdf = await w.webContents.printToPDF(
-        opts.cssPage
-          ? { preferCSSPageSize: true, printBackground: true, landscape: !!opts.landscape }
-          : { pageSize: 'A4', printBackground: true, margins: { marginType: 'custom', top: 0.8, bottom: 0.8, left: 0.8, right: 0.8 } },
-      );
-      await fs.promises.writeFile(outPath, pdf);
-    } finally {
-      w.destroy();
-      exportPages.delete(token);
-    }
-    return true;
-  });
-  // Opens the system print dialog (printer, copies, pages) for the document.
-  ipcMain.handle('export:print', async (e, html, opts = {}) => {
-    const token = `${Date.now()}.html`;
-    exportPages.set(token, html);
-    const parent = BrowserWindow.fromWebContents(e.sender) || undefined;
     const w = new BrowserWindow({ show: false, parent, webPreferences: { sandbox: true } });
     try {
       await w.loadURL(`app://inkshelf/__export/${token}`);
-      await w.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
-      await new Promise((r) => setTimeout(r, 400));
-      return await new Promise((resolve) =>
-        w.webContents.print({ silent: false, printBackground: true, ...(opts.noMargins ? { margins: { marginType: 'none' } } : {}), ...(opts.cssPage ? { landscape: !!opts.landscape, pageSize: opts.pageSize || 'A4', margins: { marginType: 'default' } } : {}) }, (ok, reason) =>
-          resolve(ok ? 'printed' : /cancel/i.test(reason || '') ? 'cancelled' : 'failed: ' + reason),
-        ),
-      );
+      await w.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode().catch(() => {}))]).then(() => true)');
+      await new Promise((r) => setTimeout(r, 250));
+      return await fn(w.webContents);
     } finally {
       w.destroy();
       exportPages.delete(token);
     }
+  };
+  // every page brings its own @page size, margins, header and footer
+  const toPdf = (wc, opts) => wc.printToPDF({ preferCSSPageSize: true, printBackground: opts.background !== false, landscape: !!opts.landscape });
+  ipcMain.handle('export:pdf', async (_e, html, outPath, opts = {}) => {
+    await fs.promises.writeFile(outPath, await onPage(html, (wc) => toPdf(wc, opts)));
+    return true;
   });
+  // ---------- Print window (src/lib/print-dialog.js) ----------
+  ipcMain.handle('print:printers', async (e) => (await e.sender.getPrintersAsync()).map(({ name, displayName }) => ({ name, displayName })));
+  ipcMain.handle('print:pdf', (_e, html, opts = {}) => onPage(html, (wc) => toPdf(wc, opts)));
+  // the same page the preview showed goes to the printer: silent uses the choices made in our
+  // window, otherwise the system's window opens with them
+  ipcMain.handle('export:print', (e, html, o = {}) =>
+    onPage(
+      html,
+      (wc) =>
+        new Promise((resolve) =>
+          wc.print(
+            {
+              silent: !!o.silent,
+              printBackground: o.background !== false,
+              ...(o.deviceName ? { deviceName: o.deviceName } : {}),
+              copies: o.copies || 1,
+              color: o.color !== false,
+              ...(o.duplexMode ? { duplexMode: o.duplexMode } : {}),
+              landscape: !!o.landscape,
+              pageSize: o.pageSize || 'A4',
+              margins: { marginType: 'default' },
+            },
+            (ok, reason) => resolve(ok ? 'printed' : /cancel/i.test(reason || '') ? 'cancelled' : 'failed: ' + reason),
+          ),
+        ),
+      BrowserWindow.fromWebContents(e.sender) || undefined,
+    ),
+  );
   ipcMain.handle('export:epub', async (_e, out, book) => (await import('./epub.mjs')).writeEpub(out, book));
   ipcMain.handle('export:docx', async (_e, html, outPath, title, page = null, extras = {}) => {
     const mod = await import('@turbodocx/html-to-docx');

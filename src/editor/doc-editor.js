@@ -6,6 +6,7 @@ import { TextStyleKit } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
 import { ImageBox, FIGURE_CSS } from './image-ext.js';
+import { bakeLook } from './image-look.js';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { Placeholder, CharacterCount } from '@tiptap/extensions';
@@ -371,7 +372,7 @@ export class DocEditor {
     this.editor.view.dispatch(tr);
   }
 
-  /** Crop, rotate, mirror and colour adjustments; the result replaces the picture (Ctrl+Z brings it back). */
+  /** Crop, rotate, mirror, colours, background and hidden areas; the result replaces the picture (Ctrl+Z brings it back). */
   async editImage(node, pos, shownW) {
     let r;
     try {
@@ -1668,21 +1669,51 @@ export class DocEditor {
     return css;
   }
 
-  standaloneHtml(html, { withFonts = false } = {}) {
+  /** geo: paper, margins and scale chosen in the print window (see lib/print-dialog.js). */
+  standaloneHtml(html, { withFonts = false, geo = null } = {}) {
     const font = this.baseFont();
     const fonts = withFonts ? this.fontFaceCss(html) : '';
-    const page = withFonts ? this.page() : null;
+    const layout = withFonts ? this.page() : null;
+    const live = !this.story && !this.exportOverride && this.mode !== 'source';
     html = endnotesHtml(tocToHtml(html, this.headingPages()));
     // printed charts are drawn in their final state (no motion)
     if (withFonts) html = html.replace(/src="(data:image\/svg\+xml[^"]*)"/g, (m, src) => `src="${staticSvgSrc(src.replace(/&amp;/g, '&'))}"`);
-    if (page) html = htmlForPrint(html, page);
-    // with a page layout the printed text follows the editor's spacing, so pages break in the same places
-    const paged = page
-      ? `${pageCss(page, `${cssFamily(font)},Georgia,serif`)}
-      .doc{line-height:1.75}.doc p{margin:0 0 .85em}.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.22;margin:1.5em 0 .55em}
-      .doc h1{font-size:2.15em}.doc h4{font-size:1.1em;text-transform:uppercase;letter-spacing:.05em}.doc-sec>:first-child{margin-top:0}
-      .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}`
-      : '';
+    let paged = '';
+    if (withFonts) {
+      const pm = this.editor.view.dom;
+      const top = pm.getBoundingClientRect().top;
+      const secTops = !layout && live && pm.clientWidth ? [0, ...[...pm.querySelectorAll(':scope > .pg-break')].map((b) => (b.nextElementSibling || b).getBoundingClientRect().top - top)] : null;
+      html = htmlForPrint(html, layout, secTops);
+      const page = { ...(layout || { size: 'a4', orient: 'portrait', margins: [20, 20, 20, 20], cols: 1, num: 'none' }), ...(geo ? { paper: geo.paper, orient: geo.orient, margins: geo.margins } : {}) };
+      if (geo?.header) {
+        if (!page.header?.text?.trim()) page.header = { text: this.title, align: 'center' };
+        if (!page.footer?.text?.trim()) page.footer = { text: new Date().toLocaleDateString('pt-BR'), align: 'left' };
+        if (!page.num || page.num === 'none') Object.assign(page, { num: 'footer-right', numFormat: 'n-of' });
+      }
+      const m = pageMetrics(page);
+      let zoom = (geo?.scale || 100) / 100;
+      let width = '';
+      // images placed by hand only stay in place if the text breaks where it does on screen:
+      // keep the editor's text width and shrink the whole when the paper is narrower
+      if (/data-layout="free"/.test(html)) {
+        const w = layout ? pageMetrics(layout).contentW : (live && pm.clientWidth) || this.baseWidth() - 152;
+        if (Math.abs(w - m.contentW) > 1) {
+          zoom *= Math.min(1, m.contentW / w);
+          width = `width:${w}px;`;
+        }
+      }
+      // the printed text follows the editor's spacing, so everything falls in the same places
+      paged = `${pageCss(page, `${cssFamily(font)},Georgia,serif`)}
+      .doc{line-height:1.75;${width}zoom:${zoom}}.doc p{margin:0 0 .85em}.doc h1,.doc h2,.doc h3,.doc h4{line-height:1.22;margin:1.5em 0 .55em}
+      .doc h1{font-size:2.15em;letter-spacing:-.01em}.doc h4{font-size:1.1em;text-transform:uppercase;letter-spacing:.05em}
+      .doc blockquote{margin:1.2em 0;padding:.6em 1.3em;border-left-width:5px}.doc blockquote p:last-child{margin-bottom:0}.doc pre{margin:1.2em 0;padding:16px 20px;font-size:.82em;line-height:1.6}.doc pre code{font-size:1em}
+      .doc hr{height:20px;margin:1.6em 0;border:0;background:linear-gradient(#d7c8b6,#d7c8b6) center/100% 2px no-repeat}.doc :not(pre)>code{font-size:.86em}
+      .doc ul,.doc ol{padding-left:1.5em;margin:0 0 .9em}.doc li>p{margin:.15em 0}.doc ul[data-type=taskList]{padding-left:.2em}.doc ul[data-type=taskList] li{gap:10px}
+      .doc table{margin:1.2em 0;table-layout:fixed;font-size:.92em}.doc td,.doc th{border-width:1.5px;padding:7px 11px}.doc td p,.doc th p{margin:0}
+      .doc-sec>:first-child{margin-top:0}
+      .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}.doc img{border-radius:12px}.doc img[data-graphic]{border-radius:0}
+      .doc-sec>[data-layout=free]{margin:0}.doc-sec:last-child>p:empty:last-child:not(:first-child){display:none}`;
+    }
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
       body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}${BIB_CSS}${FIGURE_CSS}
       .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
@@ -1694,36 +1725,33 @@ export class DocEditor {
       table{border-collapse:collapse;width:100%;margin:1em 0}td,th{border:1px solid #d7c8b6;padding:6px 10px;vertical-align:top}th{background:#f1e9de;text-align:left}
       td p,th p{margin:0}.doc::after{content:'';display:block;clear:both}hr{border:0;border-top:2px dashed #d7c8b6;margin:2em 0}
       ul[data-type=taskList]{list-style:none;padding-left:4px}ul[data-type=taskList] li{display:flex;gap:8px}ul[data-type=taskList] li>label{flex:none}
+      p:empty::before,h1:empty::before,h2:empty::before,h3:empty::before,h4:empty::before{content:'\\200b'}
       mark{border-radius:3px;padding:0 2px}a{color:#c4452f}
       .hljs-keyword,.hljs-built_in{color:#f29bb6}.hljs-string{color:#8fd18f}.hljs-number,.hljs-literal{color:#f7d84a}.hljs-comment{color:#a08f80;font-style:italic}.hljs-title,.hljs-function{color:#8cc1f0}
-      @page{margin:18mm}
       ${paged}
     </style></head><body><article class="doc">${html}</article></body></html>`;
   }
 
   /** Paper for PDF and print: the page layout's, or the default A4 portrait. */
   printOptions() {
-    const p = this.page();
-    if (!p) return {};
-    const m = pageMetrics(p);
-    return { cssPage: true, landscape: m.landscape, pageSize: m.print };
+    return { landscape: this.page()?.orient === 'landscape' };
   }
 
-  /** Prints through the system dialog, where the printer is chosen. */
+  /** Opens the print window, with a preview of the real pages. */
   async print() {
     if (this.mode === 'source') this.setMode('visual');
     if (this.printing) return;
     this.printing = true;
     try {
-      toast('Abrindo a impressão…', 'info', 1500);
-      const r = await window.shelf.exporter.print(this.standaloneHtml(this.exportHtml(), { withFonts: true }), this.printOptions());
-      if (r === 'printed') toast('Enviado para a impressora');
-      else if (r !== 'cancelled') toast('Não foi possível imprimir: ' + String(r).replace(/^failed: /, ''), 'err', 5000);
+      const { openPrintDialog } = await import('../lib/print-dialog.js');
+      const html = this.exportHtml();
+      await openPrintDialog({ title: this.title, base: this.page() || {}, build: (geo) => this.standaloneHtml(html, { withFonts: true, geo }) });
     } catch (e) {
       console.error(e);
       toast('Não foi possível imprimir: ' + (e?.message || e), 'err', 5000);
     } finally {
       this.printing = false;
+      if (this.mode === 'visual') this.editor?.commands.focus();
     }
   }
 
@@ -1780,6 +1808,16 @@ export class DocEditor {
         img.setAttribute('width', png.w);
         img.setAttribute('height', png.h);
       } catch { /* keep the SVG */ }
+    }
+    for (const img of doc.querySelectorAll('img[data-look]')) {
+      try {
+        const r = await bakeLook(img.getAttribute('src'), img.getAttribute('data-look'), parseInt(img.getAttribute('width'), 10) || null);
+        img.setAttribute('src', r.src);
+        img.setAttribute('width', r.w);
+        img.removeAttribute('height');
+      } catch { /* goes without it */ }
+      img.removeAttribute('data-look');
+      img.removeAttribute('style');
     }
     doc.querySelectorAll('img').forEach((img) => img.removeAttribute('data-graphic'));
     // a captioned image becomes two paragraphs that stay together

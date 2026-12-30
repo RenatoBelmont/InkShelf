@@ -67,7 +67,7 @@ contextBridge.exposeInMainWorld('shelf', {
     gInstall: invoke('gfonts:install'),
     gRemove: invoke('gfonts:remove'),
   },
-  exporter: { pdf: invoke('export:pdf'), docx: invoke('export:docx'), epub: invoke('export:epub'), print: invoke('export:print') },
+  exporter: { pdf: invoke('export:pdf'), docx: invoke('export:docx'), epub: invoke('export:epub'), print: invoke('export:print'), printPdf: invoke('print:pdf'), printers: invoke('print:printers') },
   app: {
     takeOpenFiles: invoke('app:takeOpenFiles'),
     onOpenFiles: on('app:open-files'),

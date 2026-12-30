@@ -1,6 +1,7 @@
 import Image from '@tiptap/extension-image';
 import { NodeSelection } from '@tiptap/pm/state';
 import { icon } from '../ui/ui.js';
+import { lookCss, lookPanel, readLook } from './image-look.js';
 import { snapMove, snapSize, GuideLayer } from './guides.js';
 
 /**
@@ -31,7 +32,7 @@ const styleFor = (a) => {
 const imgOf = (el) => (el.nodeName === 'FIGURE' ? el.querySelector('img') : el);
 
 /** Look of captioned images outside the editor (PDF, print, web page). */
-export const FIGURE_CSS = `figure.img-fig{margin:.8em 0;width:fit-content;max-width:100%;break-inside:avoid}figure.img-fig[data-layout=free]{width:max-content}figure.img-fig img{display:block;margin:0}
+export const FIGURE_CSS = `figure.img-fig{margin:.8em 0;width:fit-content;max-width:100%;break-inside:avoid}figure.img-fig[data-layout=free]{width:max-content;margin:0}figure.img-fig img{display:block;margin:0}
       figure.img-fig figcaption{width:0;min-width:100%;margin-top:.45em;font-size:.88em;line-height:1.45;text-align:center;overflow-wrap:anywhere}`;
 
 export const ImageBox = Image.extend({
@@ -108,6 +109,15 @@ export const ImageBox = Image.extend({
         parseHTML: (el) => imgOf(el).getAttribute('data-graphic') || null,
         renderHTML: (a) => (a.graphic ? { 'data-graphic': a.graphic } : {}),
       },
+      // border, corners, shadow… (see image-look.js)
+      look: {
+        default: null,
+        parseHTML: (el) => {
+          const l = readLook(imgOf(el).getAttribute('data-look'));
+          return l && JSON.stringify(l);
+        },
+        renderHTML: (a) => (a.look ? { 'data-look': a.look } : {}),
+      },
       x: { default: 0, parseHTML: (el) => parseFloat(el.getAttribute('data-x')) || 0, renderHTML: (a) => (a.layout === 'free' ? { 'data-x': Math.round(a.x || 0) } : {}) },
       y: { default: 0, parseHTML: (el) => parseFloat(el.getAttribute('data-y')) || 0, renderHTML: (a) => (a.layout === 'free' ? { 'data-y': Math.round(a.y || 0) } : {}) },
     };
@@ -115,12 +125,13 @@ export const ImageBox = Image.extend({
 
   renderHTML({ node, HTMLAttributes }) {
     const style = styleFor(node.attrs);
+    const look = lookCss(node.attrs.look);
     const cap = node.attrs.caption?.trim();
-    if (!cap) return ['img', { ...HTMLAttributes, ...(style ? { style } : {}) }];
+    if (!cap) return ['img', { ...HTMLAttributes, ...(style || look ? { style: [style, look].filter(Boolean).join(';') } : {}) }];
     const { 'data-layout': layout, 'data-x': x, 'data-y': y, ...img } = HTMLAttributes;
     const fig = { class: 'img-fig', ...(layout ? { 'data-layout': layout } : {}), ...(x != null ? { 'data-x': x, 'data-y': y } : {}), ...(style ? { style } : {}) };
     const lines = cap.split('\n').flatMap((l, i) => (i ? [['br'], l] : [l])).filter((l) => l !== '');
-    return ['figure', fig, ['img', img], ['figcaption', {}, ...lines]];
+    return ['figure', fig, ['img', { ...img, ...(look ? { style: look } : {}) }], ['figcaption', {}, ...lines]];
   },
 
   addNodeView() {
@@ -179,9 +190,11 @@ export const ImageBox = Image.extend({
         e.preventDefault();
         e.stopPropagation();
         const after = getPos() + cur.nodeSize;
-        const ch = editor.chain().focus();
+        const ch = editor.chain();
         if (!editor.state.doc.nodeAt(after)?.isTextblock) ch.insertContentAt(after, { type: 'paragraph' });
-        ch.setTextSelection(after + 1).run();
+        ch.setTextSelection(after + 1).scrollIntoView().run();
+        // now, not on the next frame: fast typing would replace the image
+        editor.view.focus();
       });
 
       // where the other images and the page are, measured from the text's own box
@@ -245,6 +258,7 @@ export const ImageBox = Image.extend({
         sep.className = 'img-bar-sep';
         bar.append(
           sep,
+          button('Borda, moldura, cantos, sombra e transparência', 'Frame', () => lookPanel(dom, cur.attrs.look, (look) => commit({ look })), 'img-lookbtn txt' + (cur.attrs.look ? ' on' : ''), 'Borda'),
           button('Legenda: texto preso logo abaixo da imagem', 'Captions', () => {
             if (cur.attrs.caption == null) commit({ caption: '' });
             cap.focus();
@@ -267,6 +281,7 @@ export const ImageBox = Image.extend({
         if (cap.value !== (n.attrs.caption || '')) cap.value = n.attrs.caption || '';
         dom.dataset.layout = n.attrs.layout || 'block';
         dom.classList.toggle('graphic', !!n.attrs.graphic);
+        img.style.cssText = lookCss(n.attrs.look);
         img.style.width = n.attrs.width ? n.attrs.width + 'px' : '';
         if (n.attrs.layout === 'free') {
           dom.style.left = Math.round(n.attrs.x || 0) + 'px';
