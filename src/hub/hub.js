@@ -5,7 +5,7 @@ import { actions } from '../lib/actions.js';
 import { bookEl, miniBook, GLYPHS, TYPE_LABEL, TYPE_COLOR, displayTitle, displayAuthor, isReadable } from './books.js';
 import { enqueueCovers } from './coverjobs.js';
 import { shelfChips, shelfMenu, shelfById, shelves, inShelf, removeFromShelf, dragItem, shelfOptions } from './shelves.js';
-import { kindOf, isTransient, KINDS, BILL_LABEL, billStatus, fmtDay, fmtMoney } from '../lib/kinds.js';
+import { kindOf, isTransient, KINDS } from '../lib/kinds.js';
 
 const isDocs = (f) => f === 'docs' || f.startsWith('docs:');
 const DOC_CHIPS = [
@@ -24,7 +24,6 @@ const PAGES = {
   notebook: () => import('./notebook-view.js').then((m) => m.renderNotebook),
   review: () => import('./review-view.js').then((m) => m.renderReview),
   find: () => import('./find-view.js').then((m) => m.renderFind),
-  bills: () => import('./bills-view.js').then((m) => m.renderBills),
 };
 
 const CHIPS = [
@@ -256,10 +255,6 @@ export class Hub {
     const bookList = this.books(all);
     const books = bookList.length;
     const docs = all.filter((i) => kindOf(i) === 'doc').length;
-    const bills = all.filter((i) => kindOf(i) === 'bill');
-    const overdue = bills.filter((i) => billStatus(i).state === 'overdue').length;
-    const soon = bills.filter((i) => billStatus(i).state === 'soon').length;
-    const dueNote = [overdue && `${overdue} ${overdue === 1 ? 'vencida' : 'vencidas'}`, soon && `${soon} ${soon === 1 ? 'vencendo' : 'vencendo'}`].filter(Boolean).join(', ');
     const hl = bookList.filter((i) => i.progress >= 0.995).length;
     const stack = [
       ['#e8505b', 92, 0],
@@ -291,14 +286,11 @@ export class Hub {
           all.length
             ? [
                 hl ? `${hl} lido${hl > 1 ? 's' : ''} até o fim. ` : '',
-                'Documentos e contas ficam separados: ',
+                'Os documentos ficam separados: ',
                 h('a', { onclick: () => emit('hub:open-page', 'docs') }, `${docs} ${docs === 1 ? 'documento' : 'documentos'}`),
-                ' e ',
-                h('a', { onclick: () => emit('hub:open-page', 'bills') }, `${bills.length} ${bills.length === 1 ? 'conta' : 'contas'}`),
-                dueNote ? h('b.due-note', {}, ` (${dueNote})`) : '',
                 '.',
               ]
-            : 'Adicione uma pasta com seus livros e documentos, ou arraste arquivos para esta janela. O InkShelf separa sozinho livros, documentos e contas.',
+            : 'Adicione uma pasta com seus livros e documentos, ou arraste arquivos para esta janela. O InkShelf separa sozinho livros e documentos.',
         ),
         h('button.btn.coral.eye', { onclick: () => actions.openDialog() }, h('span.eye-ico', {}, icon('Eye')), 'Abrir arquivo'),
       ),
@@ -379,7 +371,7 @@ export class Hub {
             },
             bookEl(it, { size: 'xs' }),
             h('div.lr-title', {}, h('b', {}, displayTitle(it)), h('small', {}, it.author || it.name + it.ext)),
-            kindOf(it) === 'book' ? h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]) : h('span.type-chip.kind', {}, kindOf(it) === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : 'Documento'),
+            kindOf(it) === 'book' ? h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]) : h('span.type-chip.kind', {}, 'Documento'),
             h('span.lr-prog', {}, it.progress > 0.005 ? h('i', { style: { width: Math.round(it.progress * 100) + '%' } }) : null),
             h('span.lr-meta', {}, fmtSize(it.size)),
             h('span.lr-meta', {}, fmtDate(it.mtime)),
@@ -435,9 +427,9 @@ export class Hub {
 
   select(id) {
     this.selected = id;
-    this.root.querySelectorAll('.book-card.sel, .list-row.sel, .bill-row.sel').forEach((e) => e.classList.remove('sel'));
+    this.root.querySelectorAll('.book-card.sel, .list-row.sel, .doc-row.sel').forEach((e) => e.classList.remove('sel'));
     this.root.querySelectorAll(`.book[data-id="${id}"]`).forEach((b) => b.closest('.book-card, .list-row')?.classList.add('sel'));
-    this.root.querySelectorAll(`.doc-row[data-id="${id}"], .bill-row[data-id="${id}"]`).forEach((r) => r.classList.add('sel'));
+    this.root.querySelectorAll(`.doc-row[data-id="${id}"]`).forEach((r) => r.classList.add('sel'));
     this.renderSide();
   }
 
@@ -462,12 +454,10 @@ export class Hub {
       { label: 'Abrir', icon: 'BookOpen', onClick: () => actions.openItem(it) },
       feat('split') ? { label: 'Abrir ao lado', icon: 'Columns2', onClick: () => actions.openBeside(it.path) } : null,
       { label: it.favorite ? 'Remover dos favoritos' : 'Favoritar', icon: 'Heart', onClick: () => this.toggleFav(it) },
-      kindOf(it) === 'bill' && it.bill?.line && feat('bills') ? { label: 'Copiar linha digitável', icon: 'Barcode', onClick: () => copyLine(it) } : null,
-      kindOf(it) === 'bill' && it.bill?.type !== 'comprovante' ? { label: it.paid ? 'Marcar como não paga' : 'Marcar como paga', icon: it.paid ? 'CircleDashed' : 'CircleCheck', onClick: () => window.shelf.library.update(it.id, { paid: !it.paid }) } : null,
       isTransient(it, state.settings) ? { label: `Guardar em ${KINDS[kindOf(it)].area}`, icon: 'Pin', onClick: () => window.shelf.library.update(it.id, { source: 'manual' }).then(() => toast(`Guardado em ${KINDS[kindOf(it)].area}`)) } : null,
       it.type === 'pdf' && feat('pdftools') ? { label: 'Editar páginas, juntar, comprimir…', icon: 'Layers', onClick: () => actions.openPdfTools([it.path]) } : null,
       it.type === 'pdf' && feat('sign') ? { label: 'Preencher e assinar…', icon: 'Signature', onClick: () => import('../reader/pdf-sign.js').then((m) => m.openPdfSigner(it.path, displayTitle(it))).then((out) => out && actions.openPath(out)) } : null,
-      kindOf(it) !== 'bill' && it.type !== 'comic' && feat('audiobook') ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
+      it.type !== 'comic' && feat('audiobook') ? { label: 'Gerar audiobook (MP3)…', icon: 'Headphones', onClick: () => import('../reader/audiobook.js').then((m) => m.openAudiobook(it)) } : null,
       it.type === 'pdf' && feat('ocr') ? { label: 'Reconhecer texto (OCR)…', icon: 'ScanText', onClick: () => import('../reader/pdf-ocr.js').then((m) => m.ocrPdf(it.path, { item: it })).then((out) => out && actions.openPath(out)) } : null,
       ['pdf', 'word', 'md', 'txt', 'inks'].includes(it.type) && feat('compare') ? { label: 'Comparar com outra versão…', icon: 'GitCompare', onClick: () => import('./compare.js').then((m) => m.pickCompare(it)) } : null,
       { label: 'Estantes', icon: 'LibraryBig', submenu: shelfMenu(it) },
@@ -576,9 +566,8 @@ export class Hub {
           big,
           h('h3', {}, displayTitle(it)),
           h('div.d-author', {}, it.author || it.name + it.ext),
-          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), h('button.type-chip.plain.kind-chip', { title: 'Mudar de lugar', onclick: (e) => showMenu(e.currentTarget, this.moveMenu(it)) }, icon(KINDS[kind].icon), kind === 'bill' ? BILL_LABEL[it.bill?.type] || 'Conta' : KINDS[kind].label), it.year ? h('span.type-chip.plain', { title: it.publisher || '' }, String(it.year)) : null, it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
+          h('div.d-chips', {}, h('span.type-chip', { style: { '--c': TYPE_COLOR[it.type] } }, TYPE_LABEL[it.type]), h('button.type-chip.plain.kind-chip', { title: 'Mudar de lugar', onclick: (e) => showMenu(e.currentTarget, this.moveMenu(it)) }, icon(KINDS[kind].icon), KINDS[kind].label), it.year ? h('span.type-chip.plain', { title: it.publisher || '' }, String(it.year)) : null, it.pages ? h('span.type-chip.plain', {}, `${it.pages} páginas`) : null, h('span.type-chip.plain', {}, fmtSize(it.size))),
           tags.length ? h('div.d-tags', {}, tags.map((t) => h('button.tag-chip', { title: 'Ver itens com esta etiqueta', onclick: () => this.filterTag(t) }, '#' + t))) : null,
-          kind === 'bill' ? billBox(it) : null,
           isBook
             ? h('div.d-prog', {}, h('div.bar', {}, h('i', { style: { width: prog + '%' } })), h('span', {}, prog ? `${prog}% lido` : 'Ainda não aberto'))
             : null,
@@ -736,30 +725,6 @@ export class Hub {
     });
     if (v === 'open') actions.openItem(it);
   }
-}
-
-export function copyLine(it) {
-  const digits = (it.bill?.line || '').replace(/\D/g, '');
-  navigator.clipboard.writeText(digits).then(() => toast('Linha digitável copiada'));
-}
-
-/** Due date, amount and barcode line of a bill, for the details panel. */
-export function billBox(it) {
-  const b = it.bill || {};
-  const st = billStatus(it);
-  return h(
-    'div.bill-box',
-    { class: st.state },
-    h('div.bb-row', {}, h('span.bill-state', { class: st.state }, st.label), b.amount != null ? h('b.bb-amount', {}, fmtMoney(b.amount)) : null),
-    b.due ? h('small', {}, `Vencimento: ${fmtDay(b.due)}`) : b.issued ? h('small', {}, `Emitida em ${fmtDay(b.issued)}`) : b.paidOn ? h('small', {}, `Pago em ${fmtDay(b.paidOn)}`) : null,
-    b.line ? h('code.bb-line', { title: 'Clique para copiar', onclick: () => copyLine(it) }, b.line) : null,
-    h(
-      'div.bb-actions',
-      {},
-      b.line ? h('button.btn.sm.raised', { onclick: () => copyLine(it) }, icon('Barcode'), 'Copiar código') : null,
-      b.type !== 'comprovante' ? h('button.btn.sm.raised', { class: it.paid ? 'on' : '', onclick: () => window.shelf.library.update(it.id, { paid: !it.paid }) }, icon(it.paid ? 'CircleCheck' : 'Circle'), it.paid ? 'Paga' : 'Marcar como paga') : null,
-    ),
-  );
 }
 
 const ILLO = {

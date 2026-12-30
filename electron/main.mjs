@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu, Tray, nativeImage, Notification, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, nativeTheme, Menu, screen } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,6 @@ import { Sync } from './sync.mjs';
 import { Review } from './review.mjs';
 import { Kindle } from './kindle.mjs';
 import { define, translate } from './lookup.mjs';
-import { Reminders } from './reminders.mjs';
 import { VaultStore } from './vault.mjs';
 import { Updater, RELEASES_PAGE } from './updater.mjs';
 
@@ -40,13 +39,9 @@ let library = null;
 let settings = null;
 let gfonts = null;
 let forceClose = false;
-let quitting = false; // closing for real (not to the tray)
-let tray = null;
 let updater = null;
-let reminders = null;
 let syncer = null;
 let syncedOnQuit = false;
-const startHidden = process.argv.includes('--hidden');
 const exportPages = new Map();
 const pendingFiles = [];
 let rendererReady = false; // set once the page has asked for pending files
@@ -66,10 +61,7 @@ const DEFAULT_SETTINGS = {
   sidebarCollapsed: false,
   sort: 'recent',
   view: 'shelf',
-  billReminders: true,
   syncAuto: true,
-  remindDays: 3,
-  closeToTray: true,
 };
 
 function filesFromArgv(argv, cwd = process.cwd()) {
@@ -133,21 +125,13 @@ function fittedBounds() {
   return { bounds: { x, y, width, height }, fill };
 }
 
-/**
- * Linux has no login items: a .desktop file in ~/.config/autostart does it.
- * An AppImage is started through its own file (APPIMAGE), not the mounted copy.
- */
-function linuxAutostart(on) {
-  const dir = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart');
-  const file = path.join(dir, 'inkshelf.desktop');
-  if (!on) {
-    fs.rmSync(file, { force: true });
-    return false;
-  }
-  const exe = process.env.APPIMAGE || process.execPath;
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file, ['[Desktop Entry]', 'Type=Application', 'Name=InkShelf', `Exec="${exe}" --hidden`, 'Icon=inkshelf', 'X-GNOME-Autostart-enabled=true', 'NoDisplay=false', 'Comment=Avisos de contas a vencer', ''].join('\n'));
-  return true;
+/** Earlier versions could start with the computer, hidden in the tray, to warn about bills: undo that. */
+function removeAutostart() {
+  if (!settings.get('startWithWindows')) return;
+  if (process.platform === 'linux') {
+    fs.rmSync(path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config'), 'autostart', 'inkshelf.desktop'), { force: true });
+  } else app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] });
+  settings.set('startWithWindows', false);
 }
 
 function createWindow() {
@@ -171,8 +155,7 @@ function createWindow() {
     },
   });
   if (settings.get('maximized') || fill) win.maximize();
-  // started with Windows: stay in the tray until called
-  win.once('ready-to-show', () => !startHidden && win.show());
+  win.once('ready-to-show', () => win.show());
   win.on('enter-full-screen', () => win.webContents.send('win:fullscreen-changed', true));
   win.on('leave-full-screen', () => win.webContents.send('win:fullscreen-changed', false));
   win.webContents.on('before-input-event', (_e, input) => {
@@ -833,16 +816,6 @@ async function docxPage(p) {
     return pendingFiles.splice(0);
   });
   ipcMain.handle('app:closeConfirmed', () => {
-    // with the tray on, closing the window keeps InkShelf running for the reminders
-    if (!quitting && tray && settings.get('closeToTray') !== false) {
-      settings.flush();
-      win?.hide();
-      if (!settings.get('trayHintShown')) {
-        settings.set('trayHintShown', true);
-        new Notification({ title: 'O InkShelf continua aberto', body: 'Ele fica perto do relógio para avisar quando uma conta estiver vencendo. Para sair de vez, clique com o botão direito no ícone e escolha Sair.', icon: appIcon() }).show();
-      }
-      return;
-    }
     forceClose = true;
     settings.flush();
     library.close();
@@ -861,12 +834,6 @@ async function docxPage(p) {
     if (!fs.existsSync(f)) fs.writeFileSync(f, '');
     shell.showItemInFolder(f);
   });
-  ipcMain.handle('app:setStartup', (_e, on) => {
-    if (process.platform === 'linux') return linuxAutostart(!!on);
-    app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] });
-    return app.getLoginItemSettings().openAtLogin;
-  });
-  ipcMain.handle('reminders:check', () => reminders?.check({ force: true }).length || 0);
   ipcMain.handle('app:paths', () => ({ documents: app.getPath('documents'), userData: dataDir(), version: app.getVersion(), platform: process.platform, updateKind: updater?.kind || 'dev' }));
 }
 
@@ -874,6 +841,12 @@ app.whenReady().then(() => {
   settings = new JsonStore(path.join(dataDir(), 'settings.json'), DEFAULT_SETTINGS);
   library = new Library(dataDir(), (list) => win?.webContents.send('library:changed', list));
   gfonts = new GoogleFonts(dataDir());
+  removeAutostart();
+  // one last start by that old login entry: nobody asked for a window
+  if (process.argv.includes('--hidden')) {
+    settings.flush();
+    return app.quit();
+  }
   Menu.setApplicationMenu(null);
   registerProtocols();
   registerIpc();
@@ -881,14 +854,10 @@ app.whenReady().then(() => {
   pendingFiles.push(...initial);
   createWindow();
   if (process.platform === 'win32') app.setAppUserModelId('app.inkshelf.desktop');
-  setupTray();
-  reminders = new Reminders({ library, settings, icon: appIcon(), onOpen: () => showPage('bills') });
-  reminders.start();
   updater = new Updater({
     settings,
     send: (st) => win && !win.isDestroyed() && win.webContents.send('update:state', st),
     beforeQuit: () => {
-      quitting = true;
       forceClose = true;
       settings.flush();
     },
@@ -896,56 +865,7 @@ app.whenReady().then(() => {
   updater.start();
 });
 
-function appIcon() {
-  return path.join(__dirname, '..', 'dist', 'logo.png');
-}
-
-/** Brings the window back and opens a page of the shelf (e.g. 'bills'). */
-function showPage(page) {
-  if (!win || win.isDestroyed()) createWindow();
-  win.show();
-  if (win.isMinimized()) win.restore();
-  win.focus();
-  if (page) win.webContents.send('app:navigate', page);
-}
-
-function setupTray() {
-  if (tray) return;
-  try {
-    tray = new Tray(nativeImage.createFromPath(appIcon()).resize({ width: 16, height: 16 }));
-  } catch {
-    tray = null;
-    return;
-  }
-  tray.setToolTip('InkShelf');
-  const menu = () => {
-    const due = reminders?.due() || [];
-    tray.setToolTip(due.length ? `InkShelf · ${due.length} ${due.length === 1 ? 'conta para pagar' : 'contas para pagar'}` : 'InkShelf');
-    return Menu.buildFromTemplate([
-      { label: 'Abrir InkShelf', click: () => showPage() },
-      { label: due.length ? `Contas (${due.length} para pagar)` : 'Contas', click: () => showPage('bills') },
-      { label: 'Verificar vencimentos agora', click: () => reminders?.check({ force: true }).length || showPage('bills') },
-      { type: 'separator' },
-      { label: 'Sair', click: () => quitApp() },
-    ]);
-  };
-  tray.on('click', () => showPage());
-  tray.on('right-click', () => tray.popUpContextMenu(menu()));
-  tray.setContextMenu(menu());
-  setInterval(() => tray && !tray.isDestroyed() && tray.setContextMenu(menu()), 10 * 60 * 1000);
-}
-
-/** Quit for real: the page still gets to ask about unsaved documents. */
-function quitApp() {
-  quitting = true;
-  if (win && !win.isDestroyed()) {
-    win.show();
-    win.webContents.send('app:request-close');
-  } else app.quit();
-}
-
 app.on('before-quit', (e) => {
-  quitting = true;
   updater?.onQuit();
   // one last sync so the other computers see today's reading
   if (!syncedOnQuit && syncer && settings?.get('syncFolder') && settings.get('syncAuto') !== false) {
@@ -956,7 +876,6 @@ app.on('before-quit', (e) => {
 });
 
 app.on('window-all-closed', () => {
-  tray?.destroy();
   settings?.flush();
   library?.close();
   app.quit();

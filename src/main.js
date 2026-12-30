@@ -59,7 +59,6 @@ function buildShell() {
     railBtn('reading', 'Lendo agora', icon('Play'), () => showHubFilter('reading')),
     railBtn('docs', 'Documentos', icon('FileText'), () => showHubFilter('docs')),
     railBtn('vault', 'Cofre: diário e notas seguras', icon('LockKeyhole'), () => actions.openVault()),
-    railBtn('bills', 'Contas: boletos, faturas e comprovantes', icon('Receipt'), () => showHubFilter('bills')),
     railBtn('stats', 'Painel de leitura', icon('ChartNoAxesColumnIncreasing'), () => showHubFilter('stats')),
     railBtn('notebook', 'Caderno de destaques', icon('Highlighter'), () => showHubFilter('notebook')),
     railBtn('find', 'Buscar dentro dos arquivos', icon('TextSearch'), () => showHubFilter('find')),
@@ -109,7 +108,7 @@ function updateRail(f) {
 }
 
 /** Hides the buttons of features turned off in Settings › Recursos. */
-const RAIL_FEATURE = { vault: 'vault', bills: 'bills', stats: 'stats', notebook: 'notebook', find: 'find', pdftools: 'pdftools' };
+const RAIL_FEATURE = { vault: 'vault', stats: 'stats', notebook: 'notebook', find: 'find', pdftools: 'pdftools' };
 function applyFeatures() {
   els.rail.querySelectorAll('.rail-btn').forEach((b) => {
     const f = RAIL_FEATURE[b.dataset.id];
@@ -327,7 +326,7 @@ actions.openPath = async (p, { activateTab = true } = {}) => {
     toast('Arquivo não encontrado', 'err');
     return;
   }
-  // a file opened in passing: if it is a document or a bill it stays in Recentes only
+  // a file opened in passing: if it is a document it stays in Recentes only
   const item = await window.shelf.library.upsert(p, 'opened');
   const kind = kindOf(p);
   const tab = addTab(kind, { path: p, title: item?.title && (kind === 'pdf' || kind === 'epub' || kind === 'comic') ? item.title : pathUtil.stem(p) });
@@ -674,7 +673,6 @@ async function boot() {
   window.shelf.app.onOpenFiles((files) => files.forEach((f) => actions.openPath(f)));
   window.shelf.app.onRequestClose(onRequestClose);
   window.shelf.update?.onState(onUpdateState);
-  window.shelf.app.onNavigate?.((page) => showHubFilter(page));
   setupDrop();
   setupKeys();
   setupPaste();

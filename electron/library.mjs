@@ -84,7 +84,7 @@ export class Library {
     this.startWatching();
   }
 
-  /** Text files added before the shelf told books, documents and bills apart. */
+  /** Text files added before the shelf told books and documents apart. */
   classifyPending() {
     for (const it of Object.values(this.items)) {
       if (it.kindVer === KIND_VERSION || it.type === 'pdf' || it.type === 'comic') continue;
@@ -95,7 +95,7 @@ export class Library {
   }
 
   classifyText(file, type, size) {
-    if (type === 'epub') return { kindAuto: 'book', bill: null, kindVer: KIND_VERSION };
+    if (type === 'epub') return { kindAuto: 'book', kindVer: KIND_VERSION };
     const m = textMeta(file, type);
     return { ...classify({ type, text: m.text, size, story: m.story }), kindVer: KIND_VERSION };
   }
@@ -112,9 +112,9 @@ export class Library {
         const WordExtractor = (await import('word-extractor')).default;
         text = (await new WordExtractor().extract(it.path)).getBody();
       }
-      this.update(id, { ...classify({ type: 'word', text: text.slice(0, 200000), size: text.length, ref: it.mtime }), kindVer: KIND_VERSION });
+      this.update(id, { ...classify({ type: 'word', text: text.slice(0, 200000), size: text.length }), kindVer: KIND_VERSION });
     } catch {
-      this.update(id, { kindAuto: 'doc', bill: null, kindVer: KIND_VERSION });
+      this.update(id, { kindAuto: 'doc', kindVer: KIND_VERSION });
     }
   }
 
@@ -122,7 +122,7 @@ export class Library {
   classifyPdf(id, info) {
     const it = this.items[id];
     if (!it) return null;
-    return this.update(id, { ...classify({ type: 'pdf', ...info, ref: it.mtime }), kindVer: KIND_VERSION });
+    return this.update(id, { ...classify({ type: 'pdf', ...info }), kindVer: KIND_VERSION });
   }
 
   get items() {
@@ -188,8 +188,6 @@ export class Library {
       kindManual: prev?.kindManual || null,
       kindAuto: changed ? null : prev?.kindAuto || null,
       kindVer: changed ? 0 : prev?.kindVer || 0,
-      bill: changed ? null : prev?.bill || null,
-      paid: prev?.paid || false,
       metaDone: changed ? false : prev?.metaDone || false,
     };
     if (['md', 'txt', 'inks', 'word'].includes(type) && changed) {
@@ -199,7 +197,7 @@ export class Library {
       item.coverImage = m.coverImage;
       item.excerpt = m.excerpt;
       item.metaDone = true;
-      if (type !== 'word') Object.assign(item, classify({ type, text: m.text, size: stat.size, story: m.story, ref: stat.mtimeMs }), { kindVer: KIND_VERSION });
+      if (type !== 'word') Object.assign(item, classify({ type, text: m.text, size: stat.size, story: m.story }), { kindVer: KIND_VERSION });
     } else if (prev) {
       item.coverImage = prev.coverImage;
       item.excerpt = prev.excerpt;
@@ -233,7 +231,7 @@ export class Library {
     if (!it) return null;
     Object.assign(it, patch);
     // what the user changes by hand wins over older changes from another computer
-    if (['favorite', 'tags', 'shelves', 'paid', 'kindManual', 'title', 'author', 'description', 'year', 'publisher', 'isbn', 'subjects'].some((k) => k in patch)) it.touchedAt = Date.now();
+    if (['favorite', 'tags', 'shelves', 'kindManual', 'title', 'author', 'description', 'year', 'publisher', 'isbn', 'subjects'].some((k) => k in patch)) it.touchedAt = Date.now();
     this.onUpdate?.(id, patch);
     this.store.save();
     this.emit();

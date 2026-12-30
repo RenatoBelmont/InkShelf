@@ -63,7 +63,7 @@ export async function renderFind(el, hub) {
   const kindSel = h(
     'select.select.find-kind',
     { title: 'Procurar em', onchange: () => ((fs.kind = kindSel.value), run()) },
-    [['all', 'Tudo'], ['book', 'Livros'], ['doc', 'Documentos'], ['bill', 'Contas']].map(([v, l]) => h('option', { value: v, selected: fs.kind === v }, l)),
+    [['all', 'Tudo'], ['book', 'Livros'], ['doc', 'Documentos']].map(([v, l]) => h('option', { value: v, selected: fs.kind === v }, l)),
   );
   const input = h('input.find-input', { placeholder: 'Digite uma frase ou palavras…', value: fs.q, spellcheck: false });
   const allWords = h('input', { type: 'checkbox', checked: fs.all });

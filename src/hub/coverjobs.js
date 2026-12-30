@@ -59,7 +59,7 @@ async function pdfJob(it) {
   }
 }
 
-/** Text of the first pages (and the last one, where bills keep totals) for the book/document/bill guess. */
+/** Text of the first pages (and the last one) for the book/document guess. */
 async function classifyOpenPdf(it, pdf) {
   const n = pdf.numPages;
   const want = [...new Set([1, 2, 3, n].filter((p) => p >= 1 && p <= n))];
@@ -75,7 +75,7 @@ async function classifyOpenPdf(it, pdf) {
   }
   let ocr = false;
   if (!hasText(text)) {
-    // Scanned: read the first (and, for short files, the last) page with OCR so bills and documents are still recognised.
+    // Scanned: read the first (and, for short files, the last) page with OCR so books are still recognised.
     const { ocrPage } = await import('../lib/ocr.js');
     for (const p of [...new Set([1, n <= 4 ? n : 1])]) {
       try {

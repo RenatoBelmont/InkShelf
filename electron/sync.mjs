@@ -1,7 +1,7 @@
 // Backup and sync through a folder (OneDrive, Google Drive, Dropbox, a USB stick…).
 //
 // Each computer writes its own file, <folder>/InkShelf/devices/<device>.json, with what it knows:
-// reading progress, favorites, tags, shelves, paid bills, highlights and notes, reading and writing
+// reading progress, favorites, tags, shelves, highlights and notes, reading and writing
 // stats, highlight reviews and Kindle highlights. Syncing reads the other computers' files and
 // merges them in; nobody overwrites anybody else's file, so the cloud app never sees a conflict.
 // Books are matched by file name (paths differ between computers).
@@ -11,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 
-const USER_FIELDS = ['favorite', 'tags', 'shelves', 'paid', 'kindManual', 'title', 'author', 'description', 'year', 'publisher', 'isbn', 'subjects'];
+const USER_FIELDS = ['favorite', 'tags', 'shelves', 'kindManual', 'title', 'author', 'description', 'year', 'publisher', 'isbn', 'subjects'];
 const READ_FIELDS = ['progress', 'position', 'lastOpened', 'pages'];
 const KEEP_BACKUPS = 10;
 
@@ -206,7 +206,7 @@ export class Sync {
       if (!it) continue;
       const patch = {};
       if ((rec.touchedAt || 0) > (it.touchedAt || 0)) {
-        for (const f of USER_FIELDS) if (!same(it[f] ?? null, rec[f] ?? null) && !(f === 'shelves' || f === 'tags') ) patch[f] = rec[f] ?? (f === 'favorite' || f === 'paid' ? false : null);
+        for (const f of USER_FIELDS) if (!same(it[f] ?? null, rec[f] ?? null) && !(f === 'shelves' || f === 'tags') ) patch[f] = rec[f] ?? (f === 'favorite' ? false : null);
         for (const f of ['tags', 'shelves']) if (!same(it[f] || [], rec[f] || [])) patch[f] = rec[f] || [];
         patch.touchedAt = rec.touchedAt;
       }

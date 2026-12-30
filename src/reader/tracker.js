@@ -25,7 +25,7 @@ export class ReadingTracker {
     window.addEventListener('beforeunload', this.onUnload);
   }
 
-  /** Only books count: a boleto or a contract read on screen is not reading. */
+  /** Only books count: a contract or a receipt read on screen is not reading. */
   isBook() {
     const id = this.r.item?.id;
     const it = (id && state.items.find((i) => i.id === id)) || this.r.item;

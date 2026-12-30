@@ -9,7 +9,6 @@ export const FEATURE_GROUPS = [
     title: 'Estante',
     items: [
       ['vault', 'Cofre', 'Diário pessoal e notas seguras, protegidos por senha.', 'LockKeyhole'],
-      ['bills', 'Contas e boletos', 'Página de contas, linha digitável e avisos de vencimento.', 'Receipt'],
       ['later', 'Ler depois', 'Guardar artigos da internet para ler sem anúncios.', 'Newspaper'],
       ['stats', 'Painel de leitura', 'Gráficos de páginas lidas e tempo de leitura.', 'ChartNoAxesColumnIncreasing'],
       ['notebook', 'Caderno de destaques', 'Todos os grifos num só lugar e revisão com cartões.', 'Highlighter'],
