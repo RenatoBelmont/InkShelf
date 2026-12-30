@@ -95,6 +95,16 @@ function makeTurndown(docPath) {
       return `![${alt}](${src}${title ? ` "${title}"` : ''})`;
     },
   });
+  // an image with a caption stays as a raw block
+  td.addRule('figure', {
+    filter: (n) => n.nodeName === 'FIGURE' && n.classList.contains('img-fig'),
+    replacement: (_c, node) => {
+      const at = (el, name, as = name) => (el.getAttribute(name) ? ` ${as}="${el.getAttribute(name).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : '');
+      const img = node.querySelector('img');
+      const cap = node.querySelector('figcaption').innerHTML.replace(/\n/g, ' ');
+      return `\n\n<figure class="img-fig"${at(node, 'data-layout')}${at(node, 'data-x')}${at(node, 'data-y')}><img src="${srcFor(img.getAttribute('src') || '')}"${at(img, 'alt')}${at(img, 'width')}><figcaption>${cap}</figcaption></figure>\n\n`;
+    },
+  });
   // footnotes become [^n] here; htmlToMd appends their definitions
   td.notes = [];
   td.addRule('footnote', {
@@ -160,7 +170,7 @@ export function richFeatures(html) {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   const found = new Set();
   for (const el of doc.querySelectorAll('[style]')) {
-    if (el.nodeName === 'MARK' || el.nodeName === 'IMG') continue;
+    if (el.nodeName === 'MARK' || el.nodeName === 'IMG' || el.nodeName === 'FIGURE') continue;
     const s = el.getAttribute('style');
     if (/(^|;)\s*color/.test(s)) found.add('cores de texto');
     if (/font-family/.test(s)) found.add('fontes');

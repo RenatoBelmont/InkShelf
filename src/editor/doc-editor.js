@@ -5,7 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { TextStyleKit } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
-import { ImageBox } from './image-ext.js';
+import { ImageBox, FIGURE_CSS } from './image-ext.js';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { Placeholder, CharacterCount } from '@tiptap/extensions';
@@ -160,7 +160,7 @@ export class DocEditor {
         TextStyleKit,
         Highlight.configure({ multicolor: true }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
-        ImageBox.configure({ allowBase64: true, onEditGraphic: (node, pos) => this.editGraphic(node, pos) }),
+        ImageBox.configure({ allowBase64: true, onEditGraphic: (node, pos) => this.editGraphic(node, pos), onEditImage: (node, pos, shown) => this.editImage(node, pos, shown) }),
         PageBreak,
         ColumnBreak,
         Footnote.configure({ onEdit: (pos) => this.editFootnote(pos) }),
@@ -268,7 +268,7 @@ export class DocEditor {
   exportText() {
     if (!this.story && !this.exportOverride) return this.editor.getText({ blockSeparator: '\n' });
     const doc = new DOMParser().parseFromString(`<body>${this.exportHtml()}</body>`, 'text/html');
-    return [...doc.body.querySelectorAll('h1,h2,h3,h4,p,li > p,td > p')].map((n) => n.textContent).join('\n');
+    return [...doc.body.querySelectorAll('h1,h2,h3,h4,p,li > p,td > p,figcaption')].map((n) => n.textContent).join('\n');
   }
 
   // ---------------- appearance ----------------
@@ -369,6 +369,37 @@ export class DocEditor {
     const sameSize = r.w === g.w && r.h === g.h;
     const tr = this.editor.state.tr.setNodeMarkup(pos, undefined, { ...cur.attrs, ...attrs, width: sameSize && cur.attrs.width ? cur.attrs.width : attrs.width });
     this.editor.view.dispatch(tr);
+  }
+
+  /** Crop, rotate, mirror and colour adjustments; the result replaces the picture (Ctrl+Z brings it back). */
+  async editImage(node, pos, shownW) {
+    let r;
+    try {
+      const { imageEditor } = await import('./image-edit.js');
+      r = await imageEditor(node.attrs.src);
+    } catch (e) {
+      console.error(e);
+      return toast('Não foi possível abrir esta imagem para edição', 'err');
+    }
+    if (!r || this.destroyed) return;
+    const cur = this.editor.state.doc.nodeAt(pos);
+    if (!cur || cur.type.name !== 'image' || cur.attrs.src !== node.attrs.src) return;
+    let src = r.src;
+    if (this.path && this.format === 'md') {
+      const [head, data] = r.src.split(',');
+      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+      src = fileUrl(await window.shelf.file.saveAsset(this.path, bytes, /image\/(\w+)/.exec(head)[1].replace('jpeg', 'jpg')));
+    }
+    const attrs = { ...cur.attrs, src };
+    if (r.resized) {
+      // what is left keeps the size, and in free position the place, it had on the page
+      const k = shownW / r.naturalWidth;
+      attrs.width = Math.max(24, Math.min(this.columnWidth(), Math.round(r.w * k)));
+      if (attrs.layout === 'free') Object.assign(attrs, { x: Math.round((attrs.x || 0) + r.x * k), y: Math.round((attrs.y || 0) + r.y * k) });
+    }
+    const { tr } = this.editor.state;
+    this.editor.view.dispatch(tr.setNodeMarkup(pos, undefined, attrs));
+    this.editor.chain().focus().setNodeSelection(pos).run();
   }
 
   // ---------------- toolbar ----------------
@@ -1239,6 +1270,8 @@ export class DocEditor {
 
   onKey(e) {
     const k = e.key.toLowerCase();
+    // writing an image caption: only save and print apply
+    if (e.target.classList?.contains('img-cap') && !((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p'))) return;
     if (!(e.ctrlKey || e.metaKey)) {
       if (e.key === 'F3' && e.shiftKey && this.mode === 'visual') (e.preventDefault(), e.stopPropagation(), this.changeCase());
       if (e.key === 'Escape' && this.findBar.classList.contains('on')) this.toggleFind(false);
@@ -1651,7 +1684,7 @@ export class DocEditor {
       .doc-sec>img{display:block;margin:.8em 0}.doc-sec>img[data-layout=center]{margin:.8em auto}`
       : '';
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(this.title)}</title><style>${fonts}
-      body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}${BIB_CSS}
+      body{margin:0;background:#fff;color:#2f2622}${ENDNOTES_CSS}${TOC_CSS}${BIB_CSS}${FIGURE_CSS}
       .doc{position:relative;max-width:${withFonts ? 'none' : this.baseWidth() + 'px'};margin:0 auto;padding:${withFonts ? '0' : '48px 24px'};font-family:${cssFamily(font)},Georgia,serif;font-size:${this.baseSize()}px;line-height:1.7}
       h1,h2,h3,h4{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:2.1em}h2{font-size:1.6em}h3{font-size:1.3em}
       p{margin:0 0 .8em}img{max-width:100%;height:auto;border-radius:6px}
@@ -1749,6 +1782,17 @@ export class DocEditor {
       } catch { /* keep the SVG */ }
     }
     doc.querySelectorAll('img').forEach((img) => img.removeAttribute('data-graphic'));
+    // a captioned image becomes two paragraphs that stay together
+    for (const fig of doc.querySelectorAll('figure.img-fig')) {
+      const align = { center: 'center', right: 'right' }[fig.getAttribute('data-layout')] || 'left';
+      const para = (kids, extra = '') => {
+        const p = doc.createElement('p');
+        p.setAttribute('style', `text-align:${align}${extra}`);
+        p.append(...kids);
+        return p;
+      };
+      fig.replaceWith(para([fig.querySelector('img')]), para([...fig.querySelector('figcaption').childNodes], ';font-size:10pt'));
+    }
     doc.querySelectorAll('.col-break').forEach((d) => d.remove());
     // the Word converter's own page-break marker
     doc.querySelectorAll('.pg-break').forEach((d) => d.replaceWith(Object.assign(doc.createElement('div'), { className: 'page-break' })));

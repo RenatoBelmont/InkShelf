@@ -133,6 +133,11 @@ async function chapterXhtml(ed, ch, images) {
     img.removeAttribute('width');
     if (wpx) img.setAttribute('style', `width:${Math.min(100, Math.round((wpx / 680) * 100))}%`);
   }
+  for (const fig of doc.querySelectorAll('figure.img-fig')) {
+    for (const a of [...fig.attributes]) fig.removeAttribute(a.name);
+    fig.setAttribute('style', 'margin:1em 0;text-align:center');
+    fig.querySelector('figcaption')?.setAttribute('style', 'font-size:.88em;margin-top:.4em;text-align:center');
+  }
   // XHTML needs well-formed markup: serialize node by node
   const ser = new XMLSerializer();
   return [...doc.body.childNodes].map((n) => ser.serializeToString(n)).join('').replace(/ xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/g, '');

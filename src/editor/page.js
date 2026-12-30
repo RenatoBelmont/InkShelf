@@ -141,7 +141,7 @@ export function htmlForPrint(html, p) {
   }
   secs.forEach((sec) => sec.classList.add('doc-sec'));
   doc.body.replaceChildren(...secs.filter((sec, i) => sec.childNodes.length || i === 0));
-  doc.querySelectorAll('img[data-layout="free"]').forEach((img) => {
+  doc.querySelectorAll('[data-layout="free"]').forEach((img) => {
     const x = parseFloat(img.getAttribute('data-x')) || 0;
     const y = parseFloat(img.getAttribute('data-y')) || 0;
     const k = Math.max(0, Math.floor((y - m.pt + m.pb + SHEET_GAP / 2) / row));

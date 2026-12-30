@@ -636,6 +636,39 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
 .img-box img {
   margin: 0;
 }
+.img-pic {
+  position: relative;
+}
+.img-cap {
+  display: block;
+  box-sizing: border-box;
+  /* as wide as the picture, whatever the text */
+  width: 0;
+  min-width: 100%;
+  field-sizing: content;
+  margin: 0.4em 0 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88em;
+  line-height: 1.45;
+  text-align: center;
+}
+.img-cap[hidden] {
+  display: none;
+}
+.img-cap:focus {
+  background: color-mix(in srgb, var(--purple) 10%, transparent);
+}
+.img-cap::placeholder {
+  color: var(--muted);
+}
 .img-box[data-layout='center'] {
   margin-left: auto;
   margin-right: auto;
@@ -652,6 +685,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
 }
 .img-box[data-layout='free'] {
   position: absolute;
+  /* keeps its size when it goes past the edge */
+  width: max-content;
   margin: 0;
   z-index: 5;
 }
@@ -703,6 +738,10 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
 .img-box.sel .img-bar {
   display: flex;
 }
+.img-box.moving .img-bar,
+.img-box.resizing .img-bar {
+  display: none;
+}
 .img-box.bar-below .img-bar {
   bottom: auto;
   top: calc(100% + 10px);
@@ -727,6 +766,13 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   color: var(--text-2);
   cursor: pointer;
 }
+.img-bar button.txt {
+  width: auto;
+  grid-auto-flow: column;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  font: 600 12.5px var(--font-ui);
+}
 .img-bar button:hover {
   background: var(--card);
 }
@@ -738,23 +784,195 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   width: 18px;
   height: 18px;
 }
+/* alignment guides while an image moves or is resized */
+.guides {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+.guides i {
+  position: absolute;
+  background: #e0329a;
+}
+.guides i.gd-gap::before,
+.guides i.gd-gap::after {
+  content: '';
+  position: absolute;
+  background: inherit;
+}
+.guides i.gd-gap.x::before,
+.guides i.gd-gap.x::after {
+  width: 1px;
+  height: 9px;
+  top: -4px;
+}
+.guides i.gd-gap.x::after {
+  right: 0;
+}
+.guides i.gd-gap.y::before,
+.guides i.gd-gap.y::after {
+  height: 1px;
+  width: 9px;
+  left: -4px;
+}
+.guides i.gd-gap.y::after {
+  bottom: 0;
+}
+.guides b {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: #e0329a;
+  color: #fff;
+  font: 700 11px/17px var(--font-ui);
+  white-space: nowrap;
+}
+.guides b.gd-size {
+  background: var(--purple);
+}
+
+/* image editor */
+.ie {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 236px;
+  gap: 20px;
+}
+.ie-stage {
+  height: min(54vh, 460px);
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: #2b2521;
+  overflow: hidden;
+}
+.ie-pic {
+  position: relative;
+  touch-action: none;
+}
+.ie-pic canvas {
+  display: block;
+  background: repeating-conic-gradient(#fff 0 25%, #e9e4de 0 50%) 0 0 / 16px 16px;
+}
+.ie-crop {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 2000px rgba(20, 14, 10, 0.55);
+  cursor: move;
+  background:
+    linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.45) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgba(255, 255, 255, 0.45) 0 calc(66.66% + 0.5px), transparent 0),
+    linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.45) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgba(255, 255, 255, 0.45) 0 calc(66.66% + 0.5px), transparent 0);
+}
+.ie-crop i {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+.ie-crop i::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--purple);
+}
+.ie-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ie-side h4 {
+  margin: 8px 0 0;
+  font: 700 12.5px var(--font-ui);
+  color: var(--text-2);
+}
+.ie-side h4:first-child {
+  margin-top: 0;
+}
+.ie-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ie-row button {
+  height: 32px;
+  min-width: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font: 600 12.5px var(--font-ui);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ie-row button.on {
+  background: var(--purple);
+  color: #fff;
+}
+.ie-row button svg {
+  width: 17px;
+  height: 17px;
+}
+.ie-side label {
+  display: grid;
+  grid-template-columns: 70px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font: 500 12.5px var(--font-ui);
+}
+.ie-side label input {
+  min-width: 0;
+  accent-color: var(--purple);
+}
+.ie-side label span:last-child {
+  text-align: right;
+  color: var(--text-2);
+}
+.ie-side small {
+  color: var(--text-2);
+  font: 500 12px/1.4 var(--font-ui);
+}
 .img-bar-sep {
   width: 1px;
   height: 22px;
   background: var(--line-2);
   margin: 0 3px;
 }
-.ed-prose img[data-layout='left'] {
+.ed-prose figure.img-fig {
+  margin: 0.8em 0;
+  width: fit-content;
+  max-width: 100%;
+  break-inside: avoid;
+}
+.ed-prose figure.img-fig figcaption {
+  width: 0;
+  min-width: 100%;
+  margin-top: 0.45em;
+  font-size: 0.88em;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.ed-prose img[data-layout='left'],
+.ed-prose figure[data-layout='left'] {
   float: left;
   margin: 0.3em 1.3em 0.6em 0;
   max-width: 60%;
 }
-.ed-prose img[data-layout='right'] {
+.ed-prose img[data-layout='right'],
+.ed-prose figure[data-layout='right'] {
   float: right;
   margin: 0.3em 0 0.6em 1.3em;
   max-width: 60%;
 }
-.ed-prose img[data-layout='center'] {
+.ed-prose img[data-layout='center'],
+.ed-prose figure[data-layout='center'] {
   margin-left: auto;
   margin-right: auto;
 }
@@ -1074,7 +1292,8 @@ ul[data-type='taskList'] li[data-checked='true'] > div {
   max-height: 60vh;
   object-fit: contain;
 }
-.read-content img[data-layout='free'] {
+.read-content img[data-layout='free'],
+.read-content figure[data-layout='free'] {
   position: static !important;
 }
 .read-content h1,
